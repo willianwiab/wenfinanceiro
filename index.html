@@ -19,7 +19,7 @@
 <script>
 /* Auto-atualizador: a cada carga confere a versão no GitHub e, se houver uma nova,
    recarrega sozinho a versão fresca — sem precisar de hard refresh. Trava anti-loop. */
-window.APP_VERSION='20261127-b26b8e5b';
+window.APP_VERSION='20261215-f77109c3';
 (function(){try{
   fetch('version.json?t='+Date.now(),{cache:'no-store'})
    .then(function(r){return r.ok?r.json():null;})
@@ -6104,18 +6104,72 @@ async function C_salvarFatura(fatura){
   await C_fbSet(C_COL_FAT,fatura.id,fatura);
 }
 
+// ── Regras de série espelhadas do Nossa Semente (ADR-0004 e 0005 de lá, 15/12/2026) ──
+// As duas funções abaixo são CÓPIA LITERAL do app.html do NS (test/cartao-serie-paridade-ns prova).
+// PURA. Compra parcelada CANCELADA: há um estorno do valor exato da parcela, depois dela, na mesma
+// lista (fatura ou ciclo aberto). Devolve os ÍNDICES das linhas canceladas. Conservador: só vale com o
+// rótulo "estorno", datas presentes, até 45 dias, e se nenhuma compra à vista do mesmo valor puder ser a estornada.
+function C_linhasEstornadas(linhas) {
+  const out = new Set(), usados = new Set();
+  const L = (linhas || []).map((l, i) => ({ i, valor: Number(l && l.valor) || 0, data: String((l && (l.data || l.dataCompra)) || ''),
+    parc: !!(l && l.parcela && l.parcela.total >= 2), est: /estorn/i.test(String((l && l.descricao) || '')) }));
+  const dia = d => new Date(d + 'T12:00:00').getTime() / 86400000;
+  const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  L.filter(e => e.valor < 0 && e.est && ok(e.data)).sort((a, b) => a.data.localeCompare(b.data)).forEach(e => {
+    const cand = L.filter(c => c.valor > 0 && !usados.has(c.i) && ok(c.data) && Math.abs(c.valor + e.valor) <= 0.02
+      && dia(c.data) <= dia(e.data) + 1 && dia(e.data) - dia(c.data) <= 45);
+    if (!cand.length || cand.some(c => !c.parc)) return;
+    const alvo = cand.sort((a, b) => b.data.localeCompare(a.data) || (b.i - a.i))[0];
+    usados.add(alvo.i); out.add(alvo.i);
+  });
+  return out;
+}
+// PURA. Compra NOVA cobrada em várias parcelas de uma vez: a fatura traz 1/N, 2/N … b/N da mesma compra
+// (mesmo nome, mesma data, mesmo valor). Caixa, dez/2026: EC MERCADOLIVRE 1/4 … 4/4 na mesma fatura viravam
+// quatro séries, três projetando R$ 1.693,50 que não existiam. Devolve os ÍNDICES das linhas que NÃO
+// representam a compra — quem representa é a de parcela mais alta.
+function C_parcelasDeUmaVez(linhas, temSerie) {
+  const fora = new Set(), grupos = new Map();
+  (linhas || []).forEach((l, i) => {
+    const pc = l && l.parcela, data = String((l && (l.data || l.dataCompra)) || '');
+    if (!pc || !(pc.total >= 2) || !(pc.atual >= 1) || pc.atual > pc.total || !data || !(Number(l.valor) > 0)) return;
+    const k = pc.total + '|' + C_chaveDescricaoParcela(l.descricao) + '|' + data;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push({ i, l, atual: pc.atual, cents: Math.round(Number(l.valor) * 100), total: pc.total });
+  });
+  for (const g of grupos.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => a.atual - b.atual);
+    if (!g.every((x, n) => x.atual === n + 1)) continue;                                   // 1, 2, … b, sem pular nem repetir
+    const cents = g.map(x => x.cents);
+    if (Math.max(...cents) - Math.min(...cents) > Math.max(2, g[0].total)) continue;       // mesmo valor (a 1ª leva os centavos)
+    const menores = g.slice(0, -1), rep = g[g.length - 1];
+    if (typeof temSerie === 'function' && (menores.some(x => temSerie(x.l, false)) || temSerie(rep.l, true))) continue;   // já era compra em andamento
+    menores.forEach(x => fora.add(x.i));
+  }
+  return fora;
+}
+// Chave do nome de uma linha de fatura (só para comparar linhas da MESMA fatura).
+function C_chaveDescricaoParcela(desc){return C_norm(C_descSemParc(desc)).replace(/\s+/g,'');}
 // Reconstrói as séries a partir das faturas imutáveis. É deliberadamente uma função pura para
 // podermos provar por teste que: (1) reimportar não duplica; (2) descrição pode mudar; e
 // (3) duas compras iguais em datas diferentes continuam sendo duas séries.
+// 15/12/2026 (ADR-0004 e 0005 do Nossa Semente): (4) a 1ª parcela pode ter centavos a mais;
+// (5) compra nova cobrada em várias parcelas de uma vez é UMA série; (6) estorno do valor exato
+// da parcela cancela a compra.
 function C_montarParcelamentos(faturas){
   const series=[],contadores={};
   (faturas||[]).slice().sort((a,b)=>(a.mesFatura||'').localeCompare(b.mesFatura||'')).forEach(f=>{
-    const usados=new Set();
-    (f.itens||[]).forEach(it=>{
-      if(!it.parcela||!(Number(it.parcela.total)>1))return;
+    const usados=new Set(), itens=f.itens||[];
+    const ehParc=it=>!!(it&&it.parcela&&Number(it.parcela.total)>1);
+    // Séries das faturas ANTERIORES que esta linha pode continuar.
+    const candidatosDe=it=>{
       const N=Number(it.parcela.total),X=Math.max(1,Number(it.parcela.atual)||1);
       const valor=Math.abs(Number(it.valor))||0, dataCompra=String(it.dataCompra||'');
-      const mesInicio=C_ymAdd(f.mesFatura,-(X-1)), mesFim=C_ymAdd(mesInicio,N-1);
+      const mesInicio=C_ymAdd(f.mesFatura,-(X-1));
+      // A 1ª parcela (e, em alguns bancos, a última) leva os centavos do arredondamento: entre a
+      // ponta e o miolo tolera até N centavos; no miolo, 2.
+      const perto=s=>Math.abs(Math.round((Number(s.valorParcela)||0)*100)-Math.round(valor*100))<=(((Number(s.parcelaAtual)||0)<=1||X===N)?Math.max(2,N):2);
       // Primeiro casa pela data original. O valor só desempata quando houver duas compras no
       // mesmo dia. Sem data, exige valor quase idêntico e usa a descrição apenas como fallback.
       let candidatos=series.filter(s=>s.cartaoId===f.cartaoId&&s.totalParcelas===N&&s.mesInicio===mesInicio&&!usados.has(s.id));
@@ -6126,13 +6180,21 @@ function C_montarParcelamentos(faturas){
         // série nova (OFX real, 06/10/2026). O que separa duas compras iguais é a parcela: a
         // série candidata precisa estar ANTES desta parcela (parcelaAtual < X); a mesma N/M com
         // data diferente é outra compra, nunca a continuação.
-        candidatos=mesmaData.length?mesmaData:candidatos.filter(s=>(Number(s.parcelaAtual)||0)<X&&Math.abs((Number(s.valorParcela)||0)-valor)<=0.02);
+        candidatos=mesmaData.length?mesmaData:candidatos.filter(s=>(Number(s.parcelaAtual)||0)<X&&perto(s));
       }else{
         const dn=C_norm(C_descSemParc(it.descricao));
-        candidatos=candidatos.filter(s=>Math.abs((Number(s.valorParcela)||0)-valor)<=0.02&&(s.descricaoNormalizada===dn||!s.dataCompraOrigem));
+        candidatos=candidatos.filter(s=>perto(s)&&(s.descricaoNormalizada===dn||!s.dataCompraOrigem));
       }
-      candidatos.sort((a,b)=>Math.abs((Number(a.valorParcela)||0)-valor)-Math.abs((Number(b.valorParcela)||0)-valor));
-      let serie=candidatos[0]||null;
+      return candidatos.sort((a,b)=>Math.abs((Number(a.valorParcela)||0)-valor)-Math.abs((Number(b.valorParcela)||0)-valor));
+    };
+    const estornadas=C_linhasEstornadas(itens);
+    const deUmaVez=C_parcelasDeUmaVez(itens,it=>ehParc(it)&&candidatosDe(it).length>0);
+    itens.forEach((it,idx)=>{
+      if(!ehParc(it)||deUmaVez.has(idx))return;
+      const N=Number(it.parcela.total),X=Math.max(1,Number(it.parcela.atual)||1);
+      const valor=Math.abs(Number(it.valor))||0, dataCompra=String(it.dataCompra||'');
+      const mesInicio=C_ymAdd(f.mesFatura,-(X-1)), mesFim=C_ymAdd(mesInicio,N-1);
+      let serie=candidatosDe(it)[0]||null;
       if(!serie){
         const base=[f.cartaoId,dataCompra||'sem_data',mesInicio,N,Math.round(valor*100)].join('|');
         const ordinal=(contadores[base]||0)+1;contadores[base]=ordinal;
@@ -6146,7 +6208,9 @@ function C_montarParcelamentos(faturas){
       serie.descricaoNormalizada=C_norm(C_descSemParc(it.descricao));
       if(it.categoria)serie.categoria=it.categoria;
       if(dataCompra&&!serie.dataCompraOrigem)serie.dataCompraOrigem=dataCompra;   // a PRIMEIRA data vista é a da compra
-      serie.ativo=serie.parcelaAtual<N;
+      // A fatura mais nova decide: estornada agora = cancelada; se a parcela voltar sem estorno, volta a valer.
+      if(estornadas.has(idx))serie.estornada=true; else delete serie.estornada;
+      serie.ativo=!serie.estornada&&serie.parcelaAtual<N;
     });
   });
   return series.sort((a,b)=>a.id.localeCompare(b.id));
@@ -9903,7 +9967,7 @@ AUTH_bootstrap();
 <script src="js/notas-importar.js?v=9177dfad"></script>
 <script src="js/notas-reais.js?v=44e607bd"></script>
 <script src="js/simulacao.js?v=102fff45"></script>
-<script src="js/openfinance.js?v=f611ddeb"></script>
+<script src="js/openfinance.js?v=e2d7f1ae"></script>
 <style>
   #cxModalBg .cx-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:16px;margin-top:14px}
   #cxModalBg .cx-resumo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}

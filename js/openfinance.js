@@ -572,9 +572,16 @@ function OF_classificarAberta(cid) {
 function OF_itensPrevistos(cid) {
   const k = OF_classificarAberta(cid), itens = k.parcelas.slice(), ab = OF_abertas[cid] || {};
   k.creditos.forEach(x => itens.push(x));
+  // Mesmas regras do fechamento (C_montarParcelamentos, espelho do NS): compra estornada pelo valor da
+  // parcela, ou cobrada em várias parcelas de uma vez, é cobrança só DESTE mês — não projeta as próximas
+  // (na "de uma vez", só a linha de parcela mais alta projeta o que falta).
+  const compras = (ab.compras || []).map(x => ({ ...x, parcela: (x.parcela && x.parcela.total >= 2) ? x.parcela : OF_parcelaDoTexto(x.descricao || '') }));
+  const estornadas = (typeof C_linhasEstornadas === 'function') ? C_linhasEstornadas(compras) : new Set();
+  const deUmaVez = (typeof C_parcelasDeUmaVez === 'function') ? C_parcelasDeUmaVez(compras, x => k.casadas.has(x.fitid)) : new Set();
   k.confirmadas.forEach(({ c, cat, parc, abs }) => {
     if (!parc) { itens.push({ mes: ab.mes, desc: c.descricao || 'Compra', categoria: cat, valor: abs, n: null, total: null, tipo: 'aberta', ref: 'a:' + c.fitid }); return; }
-    for (let n = parc.atual; n <= parc.total; n++) { const m = OF_ymAdd(ab.mes, n - parc.atual); if (C_temFaturaReal(cid, m)) continue;
+    const i = (ab.compras || []).indexOf(c), soEsteMes = estornadas.has(i) || deUmaVez.has(i);
+    for (let n = parc.atual; n <= (soEsteMes ? parc.atual : parc.total); n++) { const m = OF_ymAdd(ab.mes, n - parc.atual); if (C_temFaturaReal(cid, m)) continue;
       itens.push({ mes: m, desc: c.descricao || 'Compra', categoria: cat, valor: abs, n, total: parc.total, tipo: 'aberta', ref: 'a:' + c.fitid }); }
   });
   return itens;

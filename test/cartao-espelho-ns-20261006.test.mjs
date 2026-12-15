@@ -18,7 +18,7 @@ function extrair(nome){
 }
 const MES=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
 const codigo=['IMP_parseOFX','IMP_ofxTotalDeclarado','IMP_ehPagamentoCartao','IMP_normalizarCartaoOFX','IMP_parseParcela',
-  'C_norm','C_descSemParc','C_gidSerieParcela','C_ymAdd','C_temFaturaReal','C_montarParcelamentos','C_mesInicioDoItem','C_serieDoItem',
+  'C_norm','C_descSemParc','C_gidSerieParcela','C_ymAdd','C_temFaturaReal','C_chaveDescricaoParcela','C_linhasEstornadas','C_parcelasDeUmaVez','C_montarParcelamentos','C_mesInicioDoItem','C_serieDoItem',
   'C_subconjuntoQueSoma','C_planoExclusaoFaturaWen','C_lancarFaturaEmPagar'].map(extrair).join('\n');
 const api=(fx={})=>new Function('FX',`
   let C_faturas=FX.faturas||[],C_parcelamentos=FX.parcelamentos||[],P_meses=FX.P_meses||{};

@@ -13,7 +13,7 @@ function extrair(nome){
   return src.slice(inicio,fim+1);
 }
 
-const codigo=['C_norm','C_descSemParc','C_gidSerieParcela','C_ymAdd','C_temFaturaReal','C_montarParcelamentos','C_parcelasDaPrevia'].map(extrair).join('\n');
+const codigo=['C_norm','C_descSemParc','C_gidSerieParcela','C_ymAdd','C_temFaturaReal','C_chaveDescricaoParcela','C_linhasEstornadas','C_parcelasDeUmaVez','C_montarParcelamentos','C_parcelasDaPrevia'].map(extrair).join('\n');
 const criarAPI=(faturas,parcelamentos=[])=>new Function('FX',`
   let C_faturas=FX.faturas,C_parcelamentos=FX.parcelamentos;
   ${codigo}
