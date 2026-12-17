@@ -360,9 +360,9 @@ window.OF_ligarMov = async function (movId, extId, opts) {
     return true;
   } catch (err) { toast('Não consegui ligar: ' + (err.message || err), '#ef4444'); return false; }
 };
-window.OF_desligar = async function (chave) {
+window.OF_desligar = async function (chave, opts) {   // opts.semConfirmar: a aba Conciliar (js/conciliar.js) desfaz sem o confirm
   const x = (CONC_LINKS || {})[chave]; if (!x || !x.ligadoExtrato) return;
-  if (!confirm('Desfazer a ligação? A linha do extrato volta e a baixa fica sem par no banco.')) return;
+  if (!(opts && opts.semConfirmar) && !confirm('Desfazer a ligação? A linha do extrato volta e a baixa fica sem par no banco.')) return;
   try {
     const e = (BC_MOVS || []).find(m => m.id === x.movId); if (e) { e.estornada = false; delete e.estornoMotivo; await BC_fbUpsert(BC_COL_MOV, e.id, e); }
     if (x.difMovId) { const d = (BC_MOVS || []).find(m => m.id === x.difMovId); if (d) { d.estornada = true; await BC_fbUpsert(BC_COL_MOV, d.id, d); } }

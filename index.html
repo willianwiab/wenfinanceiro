@@ -19,7 +19,7 @@
 <script>
 /* Auto-atualizador: a cada carga confere a versão no GitHub e, se houver uma nova,
    recarrega sozinho a versão fresca — sem precisar de hard refresh. Trava anti-loop. */
-window.APP_VERSION='20261215-f77109c3';
+window.APP_VERSION='20261217-519d20c0';
 (function(){try{
   fetch('version.json?t='+Date.now(),{cache:'no-store'})
    .then(function(r){return r.ok?r.json():null;})
@@ -1664,6 +1664,13 @@ table.t-pagar tfoot td{background:#1e40af;color:white;font-weight:700;padding:12
         <button class="btn btn-purple" onclick="BC_abrirModal()">➕ Nova conta</button>
       </div>
     </div>
+    <!-- Abas (16/12/2026, porte do Nossa Semente): Nossas contas | Extrato bancário (🧩 Conciliar — js/conciliar.js) -->
+    <div class="sub-nav" id="cfAbas">
+      <button class="active" data-cf-aba="Contas" onclick="CF_aba('Contas', this)">🏦 Nossas contas</button>
+      <button data-cf-aba="Extrato" onclick="CF_aba('Extrato', this)">📄 Extrato bancário</button>
+    </div>
+    <div class="cf-sub" id="cfAbaExtrato" style="display:none"><div id="xbCard" style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:14px 16px"></div></div>
+    <div class="cf-sub" id="cfAbaContas">
     <div id="bcAvisoSaldo" class="bc-aviso" style="display:none"></div>
     <div id="bcAvisoMovs" class="bc-aviso" style="display:none"></div>
     <div class="cards-p" id="bcTopo"></div>
@@ -1674,6 +1681,7 @@ table.t-pagar tfoot td{background:#1e40af;color:white;font-weight:700;padding:12
     </div>
     <div id="bcLista" class="bc-grid"></div>
     <div id="bcTransfs" style="display:none;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px 16px;margin-top:16px"></div>
+    </div>
   </div>
 </div>
 
@@ -1683,6 +1691,15 @@ table.t-pagar tfoot td{background:#1e40af;color:white;font-weight:700;padding:12
 <style id="ns-cartao-css">
 /* ===== VISUAL DO NOSSA SEMENTE — escopo só na página de cartões ===== */
 #page-cartoes{--bg:#f6f3ea;--card:#ffffff;--card2:#f2eee2;--texto:#233b2a;--suave:#6f7a68;--tenue:#a7b09c;--accent:#4f9a5b;--accent-forte:#24603f;--accent-suave:#e7f1e1;--pos:#4c9a6a;--pos-bg:#e7f4ec;--neg:#cf6b5a;--neg-bg:#fbe9e5;--alerta:#c79a4d;--alerta-bg:#f7efdd;--info:#5f8f7a;--info-bg:#e6f0ea;--borda:#e7e0cf;--sombra:0 2px 14px rgba(36,96,63,.08);color:var(--texto)}
+#cfAbaExtrato{--bg:#f6f3ea;--card:#ffffff;--card2:#f2eee2;--texto:#233b2a;--suave:#6f7a68;--tenue:#a7b09c;--accent:#4f9a5b;--accent-forte:#24603f;--accent-suave:#e7f1e1;--pos:#4c9a6a;--pos-bg:#e7f4ec;--neg:#cf6b5a;--neg-bg:#fbe9e5;--alerta:#c79a4d;--alerta-bg:#f7efdd;--info:#5f8f7a;--info-bg:#e6f0ea;--borda:#e7e0cf;--sombra:0 2px 14px rgba(36,96,63,.08);color:var(--texto)}
+#page-contas .sub-nav{display:flex;gap:6px;background:#f2eee2;border-radius:14px;padding:5px;margin-bottom:16px;overflow-x:auto}
+#page-contas .sub-nav button{border:none;background:none;padding:10px 16px;border-radius:10px;font-size:.85rem;font-weight:700;color:#6f7a68;cursor:pointer;white-space:nowrap;font-family:inherit}
+#page-contas .sub-nav button.active{background:#fff;color:#24603f;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#cfAbaExtrato .xbl-pill{display:inline-block;padding:0 6px;border-radius:20px;font-size:.66rem;font-weight:800;vertical-align:middle}
+#cfAbaExtrato .xbl-porque{font-size:.66rem;color:var(--suave);margin-top:1px;line-height:1.2}
+#cfAbaExtrato .xbl-acoes{display:flex;gap:10px;margin-top:3px}#cfAbaExtrato .xbl-acoes a{font-size:.67rem;color:var(--suave);cursor:pointer}
+#cfAbaExtrato .xbl-chip{border:1px solid var(--borda);background:var(--card);border-radius:999px;padding:3px 10px;font-size:.76rem;font-weight:700;color:var(--suave);cursor:pointer}#cfAbaExtrato .xbl-chip.on{background:var(--accent-suave);color:var(--accent-forte);border-color:var(--accent-forte)}
+@media(max-width:640px){#cfAbaExtrato .xbl-grid{grid-template-columns:1fr !important}}
 #page-cartoes .card{background:var(--card);border-radius:18px;padding:22px 24px;box-shadow:var(--sombra);margin-bottom:18px;border:1px solid var(--borda)}
 #page-cartoes .card-sub{font-size:.82rem;color:var(--suave);margin-bottom:16px;line-height:1.45}
 #page-cartoes h2{color:var(--texto)}
@@ -9967,7 +9984,9 @@ AUTH_bootstrap();
 <script src="js/notas-importar.js?v=9177dfad"></script>
 <script src="js/notas-reais.js?v=44e607bd"></script>
 <script src="js/simulacao.js?v=102fff45"></script>
-<script src="js/openfinance.js?v=e2d7f1ae"></script>
+<script src="js/openfinance.js?v=d344b21b"></script>
+<!-- ═══ 🧩 Conciliar (aba Extrato bancário em Contas) — porte do XB_cn do Nossa Semente ═══ -->
+<script src="js/conciliar.js?v=497ff6a0"></script>
 <style>
   #cxModalBg .cx-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:16px;margin-top:14px}
   #cxModalBg .cx-resumo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
