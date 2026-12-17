@@ -7,7 +7,7 @@
 // Usa C_normalizar / C_similaridade / CE_dias do js/concil.js (mesmo código do NS).
 //
 // Adaptado ao WEN (regras do WEN):
-//  • Receber é INTOCÁVEL: entradas do banco só ganham categoria; nada liga a recebimento.
+//  • Receber: entrada do banco liga a recebimento em aberto pelo CONC_conciliar (o mesmo da tela antiga) — autorizado pelo Will em 17/12/2026.
 //  • Conta a pagar mantém o valor dela (o NS troca pelo valor do banco); pagamento menor = parcial.
 //  • Gravação = a do WEN que já roda: conta em aberto → CONC_conciliar; baixa sem par → OF_ligarMov
 //    (mover de banco igual ao OF_moverELigar); desfazer → OF_desligar / CONC_desfazer.
@@ -175,6 +175,13 @@ function XB_cnCandidatos(contaId, desde, cix) {
     });
   } catch (e) {}
   try {
+    CONC_receberAbertos().forEach(c => {
+      const mes = CX_mesNS(c.mes) || String(c.iso || '').slice(0, 7), cf = c.r && c.r.contaBancariaId;
+      if (!mes || mes < mesMin || mes > mesMax || (cf && cf !== contaId) || CONC_lancLinkado('receber', c.id)) return;
+      out.push({ chave: 'receber_' + XB_cnSeguro(c.id), tipo: 'receber', id: c.id, mes, nome: c.nome || '', valor: c.valor, semValor: false, data: c.iso || (mes + '-01') });
+    });
+  } catch (e) {}
+  try {
     (BC_MOVS || []).forEach(m => {
       if (m.estornada || m.origemTipo !== 'pagar' || String(m.data || '') < desde || OF_estado(m, cix) !== 'sempar') return;
       const v = BC_movContrib(m); if (Math.abs(v) < 0.01) return;
@@ -186,7 +193,7 @@ function XB_cnCandidatos(contaId, desde, cix) {
 // Memória no formato do NS ({ status, memo, nomeVinculo }) a partir dos vínculos do WEN.
 function XB_cnConcWEN() {
   return Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).map(x => {
-    if (!x || !x.movId || x.tipo !== 'pagar') return null;
+    if (!x || !x.movId || (x.tipo !== 'pagar' && x.tipo !== 'receber')) return null;
     const mv = (BC_MOVS || []).find(m => m.id === x.movId);
     return mv ? { status: 'conciliado', memo: XB_cnDescLimpa(mv.descricao), nomeVinculo: x.label || '' } : null;
   }).filter(Boolean);
@@ -201,6 +208,12 @@ async function XB_cnAplicar(it, c) {
   if (CONC_LINKS[chave]) throw new Error('esse movimento do banco já está ligado');
   if (c.tipo === 'pagar') {
     await CONC_conciliar(it.movId, 'pagar|' + c.id + '|' + c.mesWEN, abs < c.valor - 0.02 ? abs : undefined);
+    if (!CONC_LINKS[chave]) throw new Error('não consegui conciliar');
+    return c.nome;
+  }
+  if (c.tipo === 'receber') {
+    if (it.valor < 0) throw new Error('saída do banco não liga com recebimento');
+    await CONC_conciliar(it.movId, 'receber|' + c.id, abs < c.valor - 0.02 ? abs : undefined);
     if (!CONC_LINKS[chave]) throw new Error('não consegui conciliar');
     return c.nome;
   }
@@ -265,7 +278,8 @@ window.XB_cnPickD = async function (candChave) {
   if (XB_aplicando) return;
   const s = XB_cnAchar(XB_cnSelE); if (!s) return toast('Toque primeiro num movimento do banco, à esquerda.');
   const c = XB_cnUltimo.cands.find(x => x.chave === candChave); if (!c) return;
-  if (s.item.valor >= 0) return toast('Entrada do banco não liga com conta a pagar (o Receber não é mexido aqui).', '#ef4444');
+  const ent = s.item.valor >= 0, cEnt = c.tipo === 'receber' || (c.tipo === 'baixa' && c.sinal > 0);
+  if (ent !== cEnt) return toast(ent ? 'Entrada do banco só liga com conta a receber.' : 'Saída do banco só liga com conta a pagar.', '#ef4444');
   XB_aplicando = true;
   try { const nome = await XB_cnUm(s.item, c); XB_cnSelE = ''; toast('Conciliado: ' + nome + ' 💚'); }
   catch (e) { toast('Não consegui conciliar: ' + (e.message || e), '#ef4444'); }
@@ -284,7 +298,7 @@ window.XB_cnConfirmarCertas = async function () {
 };
 window.XB_cnDesfazer = async function (chave) {
   if (XB_aplicando) return;
-  const x = CONC_LINKS[chave]; if (!x || x.tipo !== 'pagar') return;
+  const x = CONC_LINKS[chave]; if (!x || (x.tipo !== 'pagar' && x.tipo !== 'receber')) return;
   XB_aplicando = true;
   try { if (x.ligadoExtrato) await OF_desligar(chave, { semConfirmar: true }); else await CONC_desfazer(chave); }
   finally { XB_aplicando = false; }
@@ -338,7 +352,7 @@ function XB_cnHtml(contaId) {
     .filter(Boolean).sort((a, b) => String(b.mv.data || '').localeCompare(String(a.mv.data || '')));
   const cardConc = ({ x, mv }) => {
     const v = Number(mv.valor) || 0, ent = mv.tipo === 'entrada';
-    const desf = x.tipo === 'pagar' ? ` · <a onclick="XB_cnDesfazer('${C_jsAttr(x.chave)}')" style="color:var(--neg);cursor:pointer">desfazer</a>` : '';
+    const desf = (x.tipo === 'pagar' || x.tipo === 'receber') ? ` · <a onclick="XB_cnDesfazer('${C_jsAttr(x.chave)}')" style="color:var(--neg);cursor:pointer">desfazer</a>` : '';
     return `<div style="background:var(--pos-bg);border:1px solid var(--pos);border-radius:9px;padding:5px 9px;margin-bottom:4px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="font-size:.82rem;font-weight:600">${C_esc(XB_cnDescLimpa(mv.descricao))}</span><span style="font-size:.82rem;font-weight:700;color:${ent ? 'var(--pos)' : 'var(--neg)'};white-space:nowrap">${ent ? '+' : '−'}${fmt(Math.abs(v))}</span></div>
       <div style="font-size:.71rem;margin-top:1px;line-height:1.3">${BC_dataBR(mv.data)} · <span style="color:#2f7a4f;font-weight:700">✓ ${C_esc(x.label || '')}</span>${desf}</div></div>`;
@@ -350,10 +364,11 @@ function XB_cnHtml(contaId) {
     : XB_cnFiltroE === 'semcat'
       ? (semCat.length ? semCat.map(cardE).join('') : '<div style="color:var(--pos);font-size:.84rem;padding:10px">✓ Tudo categorizado.</div>')
       : (todosE.length ? todosE.map(cardE).join('') : '<div style="color:var(--pos);font-size:.84rem;padding:10px">✓ Tudo do banco já está ligado às contas.</div>');
-  // ── DIREITA: contas a pagar (busca livre OU mês) ──
+  // ── DIREITA: contas a pagar ou a receber, conforme o movimento escolhido (busca livre OU mês) ──
   const busca = XB_cnBuscaD.trim();
   const mesDe = c => String(c.mes || c.data || '').slice(0, 7);
-  const univ = cands.filter(c => c.tipo === 'pagar' || (c.tipo === 'baixa' && c.sinal < 0));
+  const ehEnt = c => c.tipo === 'receber' || (c.tipo === 'baixa' && c.sinal > 0);
+  const univ = selS ? cands.filter(c => ehEnt(c) === (selS.item.valor >= 0)) : cands;
   const nPagas = univ.filter(c => c.tipo === 'baixa').length;
   let colDItens;
   if (busca) {
@@ -364,12 +379,12 @@ function XB_cnHtml(contaId) {
   const cardD = c => {
     const sug = sugDe.get(c.chave), alvo = selS && selS.s && selS.s.sug.chave === c.chave;
     const sub = c.tipo === 'baixa'
-      ? `<span style="color:#2f7a4f">✓ já paga em ${BC_dataBR(c.data)}</span> · <span style="color:var(--suave)">${c.outraConta ? '⚠ marcada em ' + C_esc(XB_cnNomeBanco(c.outraConta)) : 'falta ligar ao banco'}</span>`
+      ? `<span style="color:#2f7a4f">✓ já ${c.sinal > 0 ? 'recebida' : 'paga'} em ${BC_dataBR(c.data)}</span> · <span style="color:var(--suave)">${c.outraConta ? '⚠ marcada em ' + C_esc(XB_cnNomeBanco(c.outraConta)) : 'falta ligar ao banco'}</span>`
       : `<span style="color:var(--suave)">vence ${BC_dataBR(c.data)}${busca ? ' · ' + C_esc(XB_cnMesTxt(c)) : ''}</span>`;
     const nota = sug ? `<div class="xbl-porque">↔ palpite para “${C_esc(String(sug.item.desc).slice(0, 40))}”</div>` : '';
     const bd = alvo ? 'var(--pos)' : selS ? 'var(--accent-forte)' : 'var(--borda)';
     return `<div onclick="XB_cnPickD('${c.chave}')" style="cursor:${selS ? 'pointer' : 'default'};background:${alvo ? 'var(--pos-bg)' : 'var(--card2)'};border:1px solid ${bd};border-radius:9px;padding:5px 9px;margin-bottom:4px">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="font-size:.82rem;font-weight:600">💸 ${C_esc(c.nome)}</span><span style="font-size:.82rem;font-weight:700;white-space:nowrap">${fmt(c.valor)}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span style="font-size:.82rem;font-weight:600">${ehEnt(c) ? '💚' : '💸'} ${C_esc(c.nome)}</span><span style="font-size:.82rem;font-weight:700;white-space:nowrap">${fmt(c.valor)}</span></div>
       <div style="font-size:.71rem;margin-top:1px;line-height:1.3">${sub}</div>${nota}</div>`;
   };
   const vazioD = busca ? 'Nenhuma conta encontrada para essa busca.' : XB_cnFiltroD === 'pagas' ? 'Nenhum pagamento marcado sem par no banco.' : 'Nenhuma conta em aberto neste mês.';
@@ -378,8 +393,8 @@ function XB_cnHtml(contaId) {
   const campoBusca = `<div style="display:flex;gap:6px;margin-bottom:8px"><input id="xbCnBusca" style="flex:1;font-size:.78rem;padding:5px 9px;border:1px solid var(--borda);border-radius:8px" placeholder="🔎 buscar conta (nome, valor, 12/2026)…" value="${C_esc(XB_cnBuscaD)}" onchange="XB_cnSetBusca(this.value)" onkeydown="if(event.key==='Enter'){XB_cnSetBusca(this.value)}">${busca ? btn('✕', "XB_cnSetBusca('')") : ''}</div>`;
   const navMes = (busca || XB_cnFiltroD === 'pagas') ? '' : `<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">${btn('‹', 'XB_cnSetMes(-1)')}<span style="font-weight:700;font-size:.82rem;flex:1;text-align:center">${C_esc(XB_cnLabelMes(XB_cnMesD))}</span>${btn('›', 'XB_cnSetMes(1)')}</div>`;
   const filtros = busca ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${chip('aconciliar', 'Em aberto')}${nPagas ? chip('pagas', `Já pagas, sem banco (${nPagas})`) : ''}</div>`;
-  const tituloD = busca ? '🔎 Resultado da busca' : '💸 Contas a pagar';
-  const dica = selS ? `Selecionado <b>${C_esc(selS.item.desc)}</b> (${fmt(Math.abs(selS.item.valor))}). Toque na conta à direita que ele paga.`
+  const tituloD = busca ? '🔎 Resultado da busca' : selS ? (selS.item.valor < 0 ? '💸 Contas a pagar' : '💚 Contas a receber') : '📋 Contas';
+  const dica = selS ? `Selecionado <b>${C_esc(selS.item.desc)}</b> (${fmt(Math.abs(selS.item.valor))}). Toque na conta à direita que ${selS.item.valor < 0 ? 'ele paga' : 'ele recebe'}.`
     : `Toque num movimento do banco e depois na conta à direita. Onde já houver palpite, é só tocar em <b>conciliar</b>. Use a busca 🔎 para achar conta de outro mês.`;
   const feitas = XB_cnFeitas.filter(f => CONC_LINKS[f.chave]).slice(0, 8);
   const titulo = h => `<div style="font-weight:800;font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;color:var(--suave);margin-bottom:8px">${h}</div>`;
