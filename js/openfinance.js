@@ -239,7 +239,7 @@ window.OF_trazerExtrato = async function () {
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // Fase 3 (22/10/2026): DINHEIRO DE PASSAGEM + EXTRATO BANCÁRIO (ligar completo) + SINCRONIZAR
 // Espelho do NS (MP_/XB_/NB_), adaptado ao WEN:
-//  • baixa manual com banco = movimento `mov_pagar_<id>` (origemTipo 'pagar'); extrato = `mov_ofx_…` ('import').
+//  • baixa manual com banco = movimento `mov_pagar_<id>__<MES-AAAA>` (origemTipo 'pagar', origemMes; legado `mov_pagar_<id>`); extrato = `mov_ofx_…` ('import').
 //  • LIGAR mantém a baixa, ESTORNA a linha duplicada do extrato (fica no histórico, sai do saldo) e grava o vínculo
 //    em banco_conciliados (CONC_LINKS, chave conc_<movExtrato>, ligadoExtrato:true) — o mesmo lugar das conciliações.
 //  • Receber é intocável: o ligar só trabalha com Contas a Pagar.
@@ -308,11 +308,15 @@ window.OF_marcarPassagem = async function (movId, sim) {
 };
 
 // ── Estados do extrato ──
-function OF_achaPagar(pagarId) { for (const mes of Object.keys(P_meses || {})) { const r = (P_meses[mes] || []).find(x => x && String(x.id) === String(pagarId)); if (r) return { r, mes }; } return null; }
+// mes (17/12): conta fixa repete o id em todos os meses — com o mês, acha o lançamento CERTO
+function OF_mesDaBaixa(m) { return typeof BC_mesDoMovPagar === 'function' ? BC_mesDoMovPagar(m, P_meses) : ''; }
+function OF_achaPagar(pagarId, mes) { if (mes && P_meses && P_meses[mes]) { const r = P_meses[mes].find(x => x && String(x.id) === String(pagarId)); if (r) return { r, mes }; } for (const mes of Object.keys(P_meses || {})) { const r = (P_meses[mes] || []).find(x => x && String(x.id) === String(pagarId)); if (r) return { r, mes }; } return null; }
+// a ligação de UM movimento de baixa: pelo id do movimento (baixaMovId); ligação antiga sem ele, pelo id + mês
+function OF_linkDaBaixaMov(m) { if (!m) return null; const mk = OF_mesDaBaixa(m); return Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).find(x => x && x.ligadoExtrato && x.tipo === 'pagar' && (x.baixaMovId ? x.baixaMovId === m.id : String(x.id) === String(m.origemId) && (!mk || !x.mes || x.mes === mk))) || null; }
 function OF_linkDaBaixa(pagarId) { return Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).find(x => x && x.ligadoExtrato && x.tipo === 'pagar' && String(x.id) === String(pagarId)) || null; }
 function OF_estado(m, cix) {
   if (m.origemTipo === 'import') return BC_movConciliado(m, cix) ? 'conciliado' : 'extrato';
-  if (m.origemTipo === 'pagar') return (OF_linkDaBaixa(m.origemId) || (() => { const a = OF_achaPagar(m.origemId); return a && a.r.conciliadoMov; })()) ? 'conciliado' : 'sempar';
+  if (m.origemTipo === 'pagar') return (OF_linkDaBaixaMov(m) || (() => { const a = OF_achaPagar(m.origemId, OF_mesDaBaixa(m)); return a && a.r.conciliadoMov; })()) ? 'conciliado' : 'sempar';
   return 'app';
 }
 function OF_extratoLivre(e, cix) { return e && !e.estornada && e.origemTipo === 'import' && !e.conciliadoPagar && !e.conciliadoReceber && !(cix || BC_concilIndice()).match.has(String(e.id)); }
@@ -342,7 +346,7 @@ window.OF_ligarMov = async function (movId, extId, opts) {
   opts = opts || {};
   const m = (BC_MOVS || []).find(x => x.id === movId), e = (BC_MOVS || []).find(x => x.id === extId); if (!m || !e) return false;
   if (m.contaId !== e.contaId) { toast('Esse movimento é de outra conta — use "mover e ligar".', '#ef4444'); return false; }
-  const a = OF_achaPagar(m.origemId); if (!a) { toast('Não achei a conta a pagar dessa baixa.', '#ef4444'); return false; }
+  const a = OF_achaPagar(m.origemId, OF_mesDaBaixa(m)); if (!a) { toast('Não achei a conta a pagar dessa baixa.', '#ef4444'); return false; }
   const dif = Math.round((BC_movContrib(e) - BC_movContrib(m)) * 100) / 100;
   if (!opts.semConfirmar && !confirm(`Ligar "${a.r.nome}" (${fmt(Math.abs(BC_movContrib(m)))}) ao movimento do banco "${String(e.descricao || '').replace(/^📥\s*/, '')}" de ${BC_dataBR(e.data)}?\n\nÉ a mesma transação: a linha do extrato é estornada (fica no histórico, sai do saldo) e a baixa passa a contar como conciliada.`
     + (Math.abs(dif) >= 0.01 ? `\n\nDiferença de ${fmt(Math.abs(dif))} (${dif < 0 ? 'o banco cobrou mais' : 'o banco cobrou menos'}): vira um ajuste ligado a esta conciliação, para o saldo bater com o banco.` : ''))) return false;
@@ -366,7 +370,7 @@ window.OF_desligar = async function (chave, opts) {   // opts.semConfirmar: a ab
   try {
     const e = (BC_MOVS || []).find(m => m.id === x.movId); if (e) { e.estornada = false; delete e.estornoMotivo; await BC_fbUpsert(BC_COL_MOV, e.id, e); }
     if (x.difMovId) { const d = (BC_MOVS || []).find(m => m.id === x.difMovId); if (d) { d.estornada = true; await BC_fbUpsert(BC_COL_MOV, d.id, d); } }
-    const a = OF_achaPagar(x.id); if (a && a.r.conciliadoMov === x.movId) { delete a.r.conciliadoMov; P_salvarStorage(); }
+    const bm = x.baixaMovId && (BC_MOVS || []).find(m => m.id === x.baixaMovId), a = OF_achaPagar(x.id, bm ? OF_mesDaBaixa(bm) : x.mes); if (a && a.r.conciliadoMov === x.movId) { delete a.r.conciliadoMov; P_salvarStorage(); }
     delete CONC_LINKS[chave]; await CC_fbExcluir(CONC_COL, chave);
     toast('Ligação desfeita.'); BC_renderExtrato();
   } catch (err) { toast('Não consegui desfazer: ' + (err.message || err), '#ef4444'); }
@@ -374,11 +378,11 @@ window.OF_desligar = async function (chave, opts) {   // opts.semConfirmar: a ab
 // Baixa lançada na conta errada: muda a conta da conta a pagar (o movimento mov_pagar acompanha) e liga.
 window.OF_moverELigar = async function (movId, extId) {
   const m = (BC_MOVS || []).find(x => x.id === movId), e = (BC_MOVS || []).find(x => x.id === extId); if (!m || !e) return;
-  const a = OF_achaPagar(m.origemId); if (!a) return toast('Não achei a conta a pagar dessa baixa.', '#ef4444');
+  const a = OF_achaPagar(m.origemId, OF_mesDaBaixa(m)); if (!a) return toast('Não achei a conta a pagar dessa baixa.', '#ef4444');
   const nome = ((BC_CONTAS[e.contaId] || {}).banco || '') + ' · ' + ((BC_CONTAS[e.contaId] || {}).nome || '');
   if (!confirm(`Esse pagamento aparece no extrato de ${nome} em ${BC_dataBR(e.data)}.\n\nMover a baixa de "${a.r.nome}" para essa conta e ligar? O saldo sai de uma conta e entra na outra.`)) return;
-  a.r.contaBancariaId = e.contaId; P_salvarStorage(); BC_syncMovPagar(a.r);   // o mov_pagar_<id> passa para a outra conta
-  const ok = await OF_ligarMov(m.id, extId, { semConfirmar: true, semRender: true });
+  a.r.contaBancariaId = e.contaId; P_salvarStorage(); const novoId = BC_syncMovPagar(a.r, a.mes);   // o débito do mês passa para a outra conta
+  const ok = await OF_ligarMov(novoId || m.id, extId, { semConfirmar: true, semRender: true });
   OF_ligandoMov = ''; if (ok) toast('Movido e ligado 💚'); BC_renderExtrato();
 };
 window.OF_ligarSugeridos = async function (contaId) {
@@ -462,7 +466,7 @@ function OF_htmlMov(m, cix) {
     if (mp) { selo = `<span style="background:#eef2ff;color:#4338ca;border-radius:7px;padding:1px 6px;font-weight:700;font-size:.68rem">${OF_mpRotulo(mp)} · passagem</span>`; acoes = mp !== 'entre_contas' ? btn('contar', `OF_marcarPassagem('${C_jsAttr(m.id)}', false)`) : ''; }
     else acoes = btn('↔ passagem', `OF_marcarPassagem('${C_jsAttr(m.id)}', true)`) + (BC_movContrib(m) < 0 ? ' ' + btn('🔗 é uma conta lançada?', `OF_ligarAbrir('x:${C_jsAttr(m.id)}')`) : '');
   }
-  const lk = m.origemTipo === 'pagar' ? OF_linkDaBaixa(m.origemId) : null;
+  const lk = m.origemTipo === 'pagar' ? OF_linkDaBaixaMov(m) : null;
   if (lk) acoes = btn('desfazer ligação', `OF_desligar('${C_jsAttr(lk.chave)}')`);
   let painel = '';
   const linhaC = (txt, b) => `<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap"><span>${txt}</span><span>${b}</span></div>`;
@@ -702,16 +706,16 @@ function OF_mesAnterior(ym) { return OF_ymAdd(ym, -1); }
 function OF_jaNoApp(b, contaId) {
   const v = Number(b.valor) || 0, abs = Math.abs(v); if (!(abs > 0.005) || !b.data) return null;
   const ym = String(b.data).slice(0, 7), meses = new Set([ym, OF_mesAnterior(ym)]);
-  const ligados = new Set(Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).filter(x => x && x.status === 'match').map(x => x.tipo + ':' + x.id));
+  const ligados = new Set(Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).filter(x => x && x.status === 'match').map(x => x.tipo + ':' + x.id + (x.tipo === 'pagar' ? ':' + (x.mes || '') : '')));
   const cands = [];
   if (v < 0) {
     Object.keys(P_meses || {}).forEach(wk => { const mesNS = C_ymFromWen(wk); if (!meses.has(mesNS)) return;
       (P_meses[wk] || []).forEach(r => {
-        if (!r || r.previa || r.conciliadoMov || ligados.has('pagar:' + r.id)) return;   // automático: só conta paga inteira e ainda não ligada
+        if (!r || r.previa || r.conciliadoMov || ligados.has('pagar:' + r.id + ':' + wk)) return;   // automático: só conta paga inteira e ainda não ligada
         const pago = String(r.status).toUpperCase() === 'PAGO' || (Number(r.valorPago) || 0) >= (Number(r.valor) || 0) - 0.005;
         if (!pago || Math.abs(BC_debitoLancamento(r) - abs) >= 0.02) return;
         if (r.contaBancariaId && r.contaBancariaId !== contaId) return;   // paga por outra conta: não é este movimento
-        cands.push({ tipo: 'pagar', id: r.id, mes: wk, nome: r.nome || 'conta', data: r.dataPagamento || '', comBaixa: (BC_MOVS || []).some(m => m.id === 'mov_pagar_' + r.id && !m.estornada && m.contaId === contaId) });
+        cands.push({ tipo: 'pagar', id: r.id, mes: wk, nome: r.nome || 'conta', data: r.dataPagamento || '', comBaixa: (() => { const b = BC_movPagarDe(r.id, wk); return !!(b && !b.estornada && b.contaId === contaId); })() });
       }); });
   } else {
     (typeof R_todosOsDados !== 'undefined' ? (R_todosOsDados || []) : []).forEach(r => {
@@ -728,9 +732,9 @@ function OF_jaNoApp(b, contaId) {
 // Na confirmação do extrato: liga o movimento recém-criado ao que já está no sistema, sem lançar de novo.
 async function OF_vincularJaNoApp(mov, ja) {
   if (!mov || !ja) return false;
-  if (ja.tipo === 'pagar' && ja.comBaixa) return OF_ligarMov('mov_pagar_' + ja.id, mov.id, { semConfirmar: true, semRender: true });   // a baixa já debitou: tira a duplicidade
+  if (ja.tipo === 'pagar' && ja.comBaixa) return OF_ligarMov((BC_movPagarDe(ja.id, ja.mes) || {}).id, mov.id, { semConfirmar: true, semRender: true });   // a baixa já debitou: tira a duplicidade
   const chave = 'conc_' + mov.id;
-  const a = ja.tipo === 'pagar' ? OF_achaPagar(ja.id) : null;
+  const a = ja.tipo === 'pagar' ? OF_achaPagar(ja.id, ja.mes) : null;
   const link = { chave, status: 'match', tipo: ja.tipo, id: ja.id, mes: ja.mes || '', movId: mov.id, label: ja.nome || '', jaNoApp: true, valorBaixa: 0, valorLigado: Math.round(Math.abs(Number(mov.valor) || 0) * 100) / 100, parcial: false, ts: new Date().toISOString() };
   if (a) { link.statusAntes = a.r.status; link.valorPagoAntes = Number(a.r.valorPago) || 0; }
   CONC_LINKS[chave] = link; await CC_fbSalvar(CONC_COL, chave, link);

@@ -14,7 +14,7 @@ function extrair(nome){
   for(;fim<src.length;fim++){if(src[fim]==='{')nivel++;else if(src[fim]==='}'){nivel--;if(!nivel)break;}}
   return src.slice(inicio,fim+1);
 }
-const codigo=['BC_debitoLancamento','BC_movContrib','BC_movsDaConta','BC_saldoConta','BC_removerMovPagar','P_idsPorMes','P_idsRemovidos','P_mexeuNoPago',
+const codigo=['BC_debitoLancamento','BC_movContrib','BC_movsDaConta','BC_saldoConta','BC_chaveMovPagar','BC_mesDoMovPagar','BC_removerMovPagar','P_idsPorMes','P_idsRemovidos','P_mexeuNoPago',
   'BC_movimentosErrados','BC_planoExclusaoConta','BC_apagarMovsTransf','BC_movsDaTransf'].map(extrair).join('\n');
 const api=(fx={})=>new Function('FX',`
   const BC_CONTAS=FX.contas||{};let BC_MOVS=FX.movs||[];const BC_COL_MOV='movimentacoes_contas';const apagados=[];
@@ -52,9 +52,9 @@ test('2b. regra do pagamento na edição está no código: PARCIAL preservado, d
   assert.match(f,/estavaPaga&&base\.status!=='PAGO'&&!confirm\(/);
   assert.match(f,/mesclado\.valorPago=Math\.min\(pagoAntes,novoValor\);mesclado\.status=mesclado\.valorPago>0\?'PARCIAL':'PENDENTE'/);
   assert.match(f,/else if\(estavaPaga\)\{mesclado\.valorPago=0;mesclado\.status='PENDENTE';delete mesclado\.dataPagamento;\}/);
-  assert.match(f,/if\(P_mexeuNoPago\(original,mesclado\)\)\{try\{BC_syncMovPagar\(mesclado\)/);
+  assert.match(f,/if\(P_mexeuNoPago\(original,mesclado\)\)\{try\{BC_syncMovPagar\(mesclado,mes\)/);
   assert.match(extrair('confirmarPropagacaoP'),/P_mexeuNoPago\(original,conta\)/);
-  assert.match(extrair('confirmarExcluirP'),/P_idsRemovidos\(idsAntes,P_meses\)\.forEach\(cid=>\{if\(BC_removerMovPagar\(cid\)\)estornos\+\+;\}\)/);
+  assert.match(extrair('confirmarExcluirP'),/P_paresRemovidos\(idsAntes,P_meses\)\.forEach\(p=>\{if\(BC_removerMovPagar\(p\.id,p\.mk\)\)estornos\+\+;\}\)/);
 });
 
 test('3. varredura: órfão, divergente por valor, banco errado, sem banco; estornada e outras origens ficam fora',()=>{
@@ -77,7 +77,7 @@ test('3b. a varredura só age com o Pagar hidratado da nuvem e os movimentos lid
   const corr=src.slice(src.indexOf('window.BC_corrigirMovimentosErrados'),src.indexOf('function BC_planoExclusaoConta'));
   assert.ok(corr.indexOf('if(!BC_baseCompletaParaVarredura())')<corr.indexOf('BC_fbExcluir'),'aborta antes de apagar');
   assert.match(corr,/Conferido contra '\+meses\+' mês\(es\)/);
-  assert.match(corr,/BC_syncMovPagar\(dv\.conta\)/,'divergente é reescrito pelo mesmo caminho da baixa');
+  assert.match(corr,/BC_syncMovPagar\(dv\.conta,dv\.mk\)/,'divergente é reescrito pelo mesmo caminho da baixa');
 });
 
 test('6. plano de exclusão da conta bancária: movimentos, transferências dos dois lados, despesas desvinculadas; Receber fora',()=>{

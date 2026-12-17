@@ -19,7 +19,7 @@
 <script>
 /* Auto-atualizador: a cada carga confere a versão no GitHub e, se houver uma nova,
    recarrega sozinho a versão fresca — sem precisar de hard refresh. Trava anti-loop. */
-window.APP_VERSION='20261217-d318edce';
+window.APP_VERSION='20261217-7d7bba39';
 (function(){try{
   fetch('version.json?t='+Date.now(),{cache:'no-store'})
    .then(function(r){return r.ok?r.json():null;})
@@ -5540,18 +5540,65 @@ function BC_movContrib(m){if(m.estornada)return 0;const v=Number(m.valor)||0;if(
 function BC_movsDaConta(id){return BC_MOVS.filter(m=>m.contaId===id&&!m.estornada);}
 function BC_debitoLancamento(r){return (Number(r.valorPago)||0)+(Number(r.juros)||0)+(Number(r.multa)||0)-(Number(r.desconto)||0);}
 // upsert/remoção idempotente da movimentação de um pagamento do Pagar
-function BC_syncMovPagar(r){
-  const chave='mov_pagar_'+r.id;const pago=(Number(r.valorPago)||0)>0;
+// ── Débito do Pagar POR MÊS (17/12/2026) ──
+// Conta fixa repete o MESMO id em todos os meses. Com a chave só do id (mov_pagar_<id>), pagar um mês SOBRESCREVIA
+// o débito do mês anterior: o pagamento sumia do saldo do banco (achado na conciliação da Caixa com o Will).
+// Agora: mov_pagar_<id>__<MES-AAAA> com origemMes, como o origemMes do Nossa Semente. O legado mov_pagar_<id>
+// continua lido: pertence ao mês cujo pagamento bate (conta, data, valor) — BC_mesDoMovPagar.
+function BC_chaveMovPagar(id,mk){return 'mov_pagar_'+id+(mk?'__'+String(mk).replace('/','-'):'');}
+// mês (chave WEN, ex.: NOV/2026) de um lançamento do Pagar: o próprio objeto, id único, ou id + mesmo pagamento
+function BC_mesDoPagar(r,meses){
+  meses=meses||(typeof P_meses!=='undefined'?P_meses:{})||{};if(!r)return '';const ks=Object.keys(meses);
+  const k=ks.find(mk=>(meses[mk]||[]).includes(r));if(k)return k;
+  const com=ks.filter(mk=>(meses[mk]||[]).some(x=>x&&String(x.id)===String(r.id)));if(com.length===1)return com[0];
+  const igual=com.filter(mk=>(meses[mk]||[]).some(x=>x&&String(x.id)===String(r.id)&&String(x.dataPagamento||'')===String(r.dataPagamento||'')&&Math.abs((Number(x.valorPago)||0)-(Number(r.valorPago)||0))<0.005));
+  return igual.length===1?igual[0]:'';
+}
+// PURO: de que mês é um movimento do Pagar. Novo: origemMes / sufixo da chave. Legado: o mês cujo pagamento bate.
+function BC_mesDoMovPagar(m,meses){
+  if(!m)return '';if(m.origemMes)return m.origemMes;
+  const i=String(m.id||'').lastIndexOf('__');if(i>0)return String(m.id).slice(i+2).replace('-','/');
+  meses=meses||{};const id=String(m.origemId||''),de=mk=>(meses[mk]||[]).filter(x=>x&&String(x.id)===id);
+  const com=Object.keys(meses).filter(mk=>de(mk).length);
+  const pagos=com.filter(mk=>de(mk).some(x=>(Number(x.valorPago)||0)>0&&String(x.contaBancariaId||'')===String(m.contaId||'')));
+  const porData=pagos.filter(mk=>de(mk).some(x=>String(x.dataPagamento||'')===String(m.data||'')));
+  const porValor=(porData.length?porData:pagos).filter(mk=>de(mk).some(x=>Math.abs(BC_debitoLancamento(x)-(Number(m.valor)||0))<0.02));
+  if(porValor.length===1)return porValor[0];if(porData.length===1)return porData[0];if(pagos.length===1)return pagos[0];if(com.length===1)return com[0];
+  return '';
+}
+// o movimento (novo ou legado) do lançamento <id> no mês <mk>
+function BC_movPagarDe(id,mk){
+  const novo=(BC_MOVS||[]).find(m=>m.id===BC_chaveMovPagar(id,mk));if(novo||!mk)return novo||null;
+  const leg=(BC_MOVS||[]).find(m=>m.id===BC_chaveMovPagar(id));
+  return leg&&BC_mesDoMovPagar(leg,typeof P_meses!=='undefined'?P_meses:{})===mk?leg:null;
+}
+// a ligação ao extrato aponta para o movimento pelo id: quando o legado vira a chave nova, a ligação acompanha
+function BC_renomearLinkBaixa(antigo,novo){
+  if(typeof CONC_LINKS==='undefined'||!CONC_LINKS||antigo===novo)return;
+  Object.values(CONC_LINKS).forEach(x=>{if(x&&x.baixaMovId===antigo){x.baixaMovId=novo;try{CC_fbSalvar(CONC_COL,x.chave,x);}catch(e){}}});
+}
+function BC_syncMovPagar(r,mk){
+  mk=mk||BC_mesDoPagar(r);const chave=BC_chaveMovPagar(r.id,mk);const pago=(Number(r.valorPago)||0)>0;
+  // o legado DESTE mês vira a chave nova; o legado de OUTRO mês fica (era ele que sumia)
+  const leg=mk?(BC_MOVS||[]).find(m=>m.id===BC_chaveMovPagar(r.id)&&BC_mesDoMovPagar(m,typeof P_meses!=='undefined'?P_meses:{})===mk):null;
+  if(leg){BC_MOVS=BC_MOVS.filter(m=>m!==leg);BC_fbExcluir(BC_COL_MOV,leg.id);BC_renomearLinkBaixa(leg.id,chave);}
   if(r.contaBancariaId&&pago){
-    const mov={id:chave,contaId:r.contaBancariaId,tipo:'saida',valor:BC_debitoLancamento(r),data:r.dataPagamento||BC_hoje(),descricao:'📤 '+(r.nome||'Pagamento'),categoria:r.categoria||null,origemTipo:'pagar',origemId:r.id,estornada:false};
+    const mov={id:chave,contaId:r.contaBancariaId,tipo:'saida',valor:BC_debitoLancamento(r),data:r.dataPagamento||BC_hoje(),descricao:'📤 '+(r.nome||'Pagamento'),categoria:r.categoria||null,origemTipo:'pagar',origemId:r.id,origemMes:mk||null,estornada:false};
     BC_MOVS=BC_MOVS.filter(m=>m.id!==chave);BC_MOVS.push(mov);BC_fbUpsert(BC_COL_MOV,chave,mov);
   }else if(BC_MOVS.some(m=>m.id===chave)){BC_MOVS=BC_MOVS.filter(m=>m.id!==chave);BC_fbExcluir(BC_COL_MOV,chave);}
+  return chave;
 }
 // Remove o débito de uma conta do Pagar do livro-razão (idempotente por id). Usado quando a conta é
 // excluída — antes o movimento ficava ÓRFÃO, debitando o banco para sempre (relato do Will no NS, 06/10).
-function BC_removerMovPagar(contaId){const chave='mov_pagar_'+contaId;if(!(BC_MOVS||[]).some(m=>m.id===chave))return false;BC_MOVS=BC_MOVS.filter(m=>m.id!==chave);try{BC_fbExcluir(BC_COL_MOV,chave);}catch(e){}return true;}
+// mk (mês excluído): sai o débito daquele mês — o novo, e o legado só se for daquele mês ou se o id não existe em mês nenhum.
+function BC_removerMovPagar(contaId,mk){
+  const meses=typeof P_meses!=='undefined'?(P_meses||{}):{},existe=Object.keys(meses).some(k=>(meses[k]||[]).some(x=>x&&String(x.id)===String(contaId)));
+  const leg=BC_chaveMovPagar(contaId),alvos=(BC_MOVS||[]).filter(m=>mk?(m.id===BC_chaveMovPagar(contaId,mk)||(m.id===leg&&(!existe||BC_mesDoMovPagar(m,meses)===mk))):m.id===leg);
+  if(!alvos.length)return false;BC_MOVS=BC_MOVS.filter(m=>!alvos.includes(m));alvos.forEach(m=>{try{BC_fbExcluir(BC_COL_MOV,m.id);}catch(e){}});return true;
+}
 // PUROS: ids por mês antes de uma exclusão, e quais sumiram depois — para estornar exatamente o que saiu.
 function P_idsPorMes(meses){const o={};Object.keys(meses||{}).forEach(mk=>{o[mk]=(meses[mk]||[]).map(r=>String(r&&r.id)).filter(x=>x&&x!=='undefined');});return o;}
+function P_paresRemovidos(antes,depois){const out=[];Object.keys(antes||{}).forEach(mk=>{const agora=new Set(((depois||{})[mk]||[]).map(r=>String(r&&r.id)));(antes[mk]||[]).forEach(id=>{if(!agora.has(id))out.push({mk,id});});});return out;}
 function P_idsRemovidos(antes,depois){const out=[];Object.keys(antes||{}).forEach(mk=>{const agora=new Set(((depois||{})[mk]||[]).map(r=>String(r&&r.id)));(antes[mk]||[]).forEach(id=>{if(!agora.has(id))out.push(id);});});return out;}
 // PURO: a edição mexeu no que vira movimento bancário?
 function P_mexeuNoPago(a,b){a=a||{};b=b||{};const n=x=>Math.round((Number(x)||0)*100)/100;return n(a.valorPago)!==n(b.valorPago)||String(a.contaBancariaId||'')!==String(b.contaBancariaId||'')||String(a.dataPagamento||'')!==String(b.dataPagamento||'')||n(a.juros)!==n(b.juros)||n(a.multa)!==n(b.multa)||n(a.desconto)!==n(b.desconto);}
@@ -5560,11 +5607,13 @@ function P_mexeuNoPago(a,b){a=a||{};b=b||{};const n=x=>Math.round((Number(x)||0)
 //   divergente → valor ≠ pago+juros+multa−desconto, banco diferente do vinculado, ou conta sem banco.
 // Estornado fica fora: já conta zero no saldo e é histórico, não erro.
 function BC_movimentosErrados(movs,meses){
-  const contas=new Map();Object.keys(meses||{}).forEach(mk=>(meses[mk]||[]).forEach(r=>{if(r&&r.id)contas.set(String(r.id),{mk,r});}));
+  // por id+mês (17/12): conta fixa repete o id em todos os meses — comparar com o mês do próprio movimento
+  const contas=new Map(),porId=new Map();Object.keys(meses||{}).forEach(mk=>(meses[mk]||[]).forEach(r=>{if(r&&r.id){contas.set(String(r.id)+'|'+mk,{mk,r});porId.set(String(r.id),(porId.get(String(r.id))||0)+1);}}));
   const orfaos=[],divergentes=[];
   (movs||[]).forEach(m=>{
     if(!m||m.origemTipo!=='pagar'||!m.origemId||m.estornada)return;
-    const hit=contas.get(String(m.origemId)); if(!hit){orfaos.push(m);return;}
+    const mk=BC_mesDoMovPagar(m,meses);
+    const hit=mk?contas.get(String(m.origemId)+'|'+mk):null; if(!hit){if(!porId.get(String(m.origemId))||mk)orfaos.push(m);return;}
     const r=hit.r,deve=Math.round(BC_debitoLancamento(r)*100)/100,tem=Math.round((Number(m.valor)||0)*100)/100;
     const contaErrada=String(m.contaId||'')!==String(r.contaBancariaId||'');
     if(Math.abs(deve-tem)>0.005||contaErrada||!(deve>0))divergentes.push({mov:m,conta:r,mk:hit.mk,deveria:deve,tem,contaErrada});
@@ -5595,7 +5644,7 @@ window.BC_corrigirMovimentosErrados=async function(){
   if(!confirm('Corrigir '+d.total+' movimento(s) do extrato?\n\n'+linhas.join('\n')+'\n\nConferido contra '+meses+' mês(es) de contas a pagar.\n\nOs órfãos são removidos e os demais reescritos conforme a conta a pagar de hoje. Nenhuma conta a pagar é apagada.'))return;
   try{
     for(const m of d.orfaos){BC_MOVS=BC_MOVS.filter(x=>x.id!==m.id);try{await BC_fbExcluir(BC_COL_MOV,m.id);}catch(e){}}
-    for(const dv of d.divergentes){try{BC_syncMovPagar(dv.conta);}catch(e){}}
+    for(const dv of d.divergentes){try{BC_syncMovPagar(dv.conta,dv.mk);}catch(e){}}
     BC_salvarCache();
     if(typeof AUD_log==='function')AUD_log('editar','movimentacoes_contas','varredura','Varredura do extrato: '+d.orfaos.length+' órfão(s) removido(s), '+d.divergentes.length+' reescrito(s)',null,null);
     BC_renderPainel();toast('✅ '+d.total+' movimento(s) corrigido(s) — saldo recalculado.');
@@ -6286,7 +6335,7 @@ function C_lancarFaturaEmPagar(fatura,cartao){
   const pagoAntes=anterior?(Number(anterior.valorPago)||0):0;
   if(nova.contaBancariaId&&typeof BC_syncMovPagar==='function'&&Math.abs((Number(nova.valorPago)||0)-pagoAntes)>0.005){
     const ultima=adiant.map(x=>x.data).filter(Boolean).sort().pop();
-    try{BC_syncMovPagar({...nova,dataPagamento:nova.dataPagamento||ultima||undefined});}catch(e){}
+    try{BC_syncMovPagar({...nova,dataPagamento:nova.dataPagamento||ultima||undefined},wk);}catch(e){}
   }
 }
 
@@ -8845,7 +8894,7 @@ function salvarContaP(){
       document.getElementById('pConfirmInfo').innerHTML=`<b>${nome}</b><br>${mudancas.join('<br>')||'Dados atualizados'}`;
       document.querySelectorAll('.prop-opcao').forEach((el,i)=>{el.classList.toggle('selected',i===0);el.querySelector('input').checked=i===0;});
       document.getElementById('pConfirmBg').classList.add('open');
-    }else{const idx=(P_meses[mes]||[]).findIndex(r=>String(r.id)===String(P_editandoId));if(idx>-1){P_meses[mes][idx]=mesclado;if(P_mexeuNoPago(original,mesclado)){try{BC_syncMovPagar(mesclado);BC_salvarCache();}catch(e){}}}AUD_log('editar','meses',nome,'Conta editada',original?original.valor:null,novoValor);P_salvarStorage();renderTabelaP();renderDashboardP();toast('✅ Conta atualizada!');}
+    }else{const idx=(P_meses[mes]||[]).findIndex(r=>String(r.id)===String(P_editandoId));if(idx>-1){P_meses[mes][idx]=mesclado;if(P_mexeuNoPago(original,mesclado)){try{BC_syncMovPagar(mesclado,mes);BC_salvarCache();}catch(e){}}}AUD_log('editar','meses',nome,'Conta editada',original?original.valor:null,novoValor);P_salvarStorage();renderTabelaP();renderDashboardP();toast('✅ Conta atualizada!');}
   }else{
     // 📌 Conta fixa não pergunta mês nenhum: nasce nos próximos 12, criando os que ainda
     // não existem no banco. Era isso que limitava — o seletor só oferecia mês já existente.
@@ -8876,7 +8925,7 @@ function selecionarPropOpcaoP(el,v){document.querySelectorAll('.prop-opcao').for
 function cancelarPropagacaoP(){document.getElementById('pConfirmBg').classList.remove('open');P_pendingEdit=null;}
 function confirmarPropagacaoP(){
   const opcao=document.querySelector('input[name=pPropOp]:checked')?.value||'somente';document.getElementById('pConfirmBg').classList.remove('open');if(!P_pendingEdit)return;
-  const{conta,nomeOriginal,mes,original}=P_pendingEdit;const m=mes||P_mesAtual;const idx=(P_meses[m]||[]).findIndex(r=>String(r.id)===String(conta.id));if(idx>-1){P_meses[m][idx]={...conta};if(P_mexeuNoPago(original,conta)){try{BC_syncMovPagar(P_meses[m][idx]);BC_salvarCache();}catch(e){}}}
+  const{conta,nomeOriginal,mes,original}=P_pendingEdit;const m=mes||P_mesAtual;const idx=(P_meses[m]||[]).findIndex(r=>String(r.id)===String(conta.id));if(idx>-1){P_meses[m][idx]={...conta};if(P_mexeuNoPago(original,conta)){try{BC_syncMovPagar(P_meses[m][idx],m);BC_salvarCache();}catch(e){}}}
   let atualizados=0;
   if(opcao==='futuros'){P_getMesesFuturos().forEach(m=>{const r=P_meses[m].find(r=>r.nome===nomeOriginal);if(r){r.valor=conta.valor;if(conta.fixa!==undefined)r.fixa=conta.fixa;if(conta.centroCusto)r.centroCusto=conta.centroCusto;atualizados++;}});toast('✅ '+atualizados+' meses futuros atualizados!');}
   else if(opcao==='todos'){[...P_getMesesPassados(),...P_getMesesFuturos()].forEach(m=>{const r=P_meses[m].find(r=>r.nome===nomeOriginal);if(r){r.valor=conta.valor;if(conta.fixa!==undefined)r.fixa=conta.fixa;if(conta.centroCusto)r.centroCusto=conta.centroCusto;atualizados++;}});toast('✅ Todos os meses atualizados!');}
@@ -8900,7 +8949,7 @@ function confirmarExcluirP(){
   AUD_log('excluir','meses',nome,'Conta excluída ('+opcao+')',null,null); // Fase 14 auditoria
   // O débito no banco sai JUNTO. Antes a conta sumia e o movimento ficava no extrato para sempre —
   // saldo errado sem nenhuma tela explicando de onde vinha (relato do Will no NS, 06/10/2026).
-  let estornos=0;P_idsRemovidos(idsAntes,P_meses).forEach(cid=>{if(BC_removerMovPagar(cid))estornos++;});
+  let estornos=0;P_paresRemovidos(idsAntes,P_meses).forEach(p=>{if(BC_removerMovPagar(p.id,p.mk))estornos++;});
   if(estornos){BC_salvarCache();if(mainAtivo==='contas')try{BC_renderPainel();}catch(e){}}
   P_pendingExcluir=null;P_salvarStorage();renderTabelaP();renderDashboardP();
 }
@@ -8985,7 +9034,7 @@ function confirmarBaixaP(){
   if(juros)r.juros=juros;else delete r.juros;
   if(multa)r.multa=multa;else delete r.multa;
   if(desconto)r.desconto=desconto;else delete r.desconto;
-  BC_syncMovPagar(r); // posta/atualiza a movimentação (saída) no livro-razão da conta
+  BC_syncMovPagar(r,P_baixaId.mes); // posta/atualiza a movimentação (saída) no livro-razão da conta
   AUD_log('pagar','meses',r.nome,tipo==='total'?'Pagamento total':'Pagamento parcial',null,r.valorPago); // Fase 14 auditoria
   P_salvarStorage();renderDashboardP();renderTabelaP();if(mainAtivo==='contas')BC_renderPainel();fecharModalBaixaP();
   toast(tipo==='total'?'✅ Conta quitada!':'💰 Pagamento registrado!');
@@ -9976,7 +10025,7 @@ async function CONC_desfazer(chave){
 AUTH_bootstrap();
 </script>
 <!-- ═══ Conciliação "Trazer extrato" portada do Nossa Semente (lado a lado, rateio, mês, filtros, aprende) ═══ -->
-<script src="js/concil.js?v=89fcecda"></script>
+<script src="js/concil.js?v=5b6fbbfa"></script>
 <script src="js/evolucao.js?v=81abf0ce"></script>
 <!-- ═══ Simulação de caixa (SIM_) — projeção 60/90/180 dias sobre R_todosOsDados + P_meses ═══ -->
 <script src="js/clientes-fiscais.js?v=0e930ae0"></script>
@@ -9984,9 +10033,9 @@ AUTH_bootstrap();
 <script src="js/notas-importar.js?v=9177dfad"></script>
 <script src="js/notas-reais.js?v=44e607bd"></script>
 <script src="js/simulacao.js?v=102fff45"></script>
-<script src="js/openfinance.js?v=d344b21b"></script>
+<script src="js/openfinance.js?v=a123f60e"></script>
 <!-- ═══ 🧩 Conciliar (aba Extrato bancário em Contas) — porte do XB_cn do Nossa Semente ═══ -->
-<script src="js/conciliar.js?v=2ad197a6"></script>
+<script src="js/conciliar.js?v=09f63f46"></script>
 <style>
   #cxModalBg .cx-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:16px;margin-top:14px}
   #cxModalBg .cx-resumo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}

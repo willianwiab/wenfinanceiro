@@ -219,11 +219,12 @@ async function XB_cnAplicar(it, c) {
   }
   if (c.tipo === 'baixa') {
     const m = (BC_MOVS || []).find(x => x.id === c.id); if (!m || m.estornada) throw new Error('a baixa mudou: atualize a tela');
+    let bid = m.id;
     if (m.contaId !== it.contaId) {   // marcada em outro banco: passa para o banco de onde saiu (igual ao OF_moverELigar)
-      const a = OF_achaPagar(m.origemId); if (!a) throw new Error('não achei a conta a pagar dessa baixa');
-      a.r.contaBancariaId = it.contaId; P_salvarStorage(); BC_syncMovPagar(a.r);
+      const a = OF_achaPagar(m.origemId, OF_mesDaBaixa(m)); if (!a) throw new Error('não achei a conta a pagar dessa baixa');
+      a.r.contaBancariaId = it.contaId; P_salvarStorage(); bid = BC_syncMovPagar(a.r, a.mes) || m.id;
     }
-    const ok = await OF_ligarMov(m.id, it.movId, { semConfirmar: true, semRender: true });
+    const ok = await OF_ligarMov(bid, it.movId, { semConfirmar: true, semRender: true });
     if (!ok) throw new Error('não consegui ligar');
     return c.nome;
   }

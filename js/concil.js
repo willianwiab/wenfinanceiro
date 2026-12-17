@@ -123,10 +123,11 @@ function CX_conciliadosDoMes(contaId, mesNS) {
 // não dá baixa de novo e não escreve no Receber.
 // Quanto de um lançamento JÁ está casado com o extrato (somando as conciliações vivas): baixa pelo extrato
 // (valorBaixa) + ligações de "já está no sistema" (valorLigado; ligação antiga sem o campo conta o lançamento todo).
-function CX_valorLigado(tipo, id, total) {
+function CX_valorLigado(tipo, id, total, mes) {   // mes (17/12): conta fixa repete o id — só as ligações daquele mês
   let s = 0;
   Object.values(typeof CONC_LINKS !== 'undefined' ? (CONC_LINKS || {}) : {}).forEach(x => {
     if (!x || x.status !== 'match' || x.tipo !== tipo || String(x.id) !== String(id)) return;
+    if (mes && tipo === 'pagar' && x.mes && x.mes !== mes) return;
     s += x.jaNoApp || x.ligadoExtrato ? (x.valorLigado != null ? Number(x.valorLigado) || 0 : (Number(total) || 0)) : (Number(x.valorBaixa) || 0);
   });
   return Math.round(s * 100) / 100;
@@ -139,11 +140,11 @@ function CX_jaPagosDoMes(contaId, mesNS) {
       (P_meses[wk] || []).forEach(r => {
         if (!r || r.previa || !naConta(r.contaBancariaId)) return;
         const pagoTotal = String(r.status).toUpperCase() === 'PAGO' || ((Number(r.valorPago) || 0) >= (Number(r.valor) || 0) - 0.005 && (Number(r.valor) || 0) > 0);
-        const comBaixa = (typeof BC_MOVS !== 'undefined' ? BC_MOVS : []).some(m => m.id === 'mov_pagar_' + r.id && !m.estornada && m.contaId === contaId);
+        const comBaixa = (() => { const b = typeof BC_movPagarDe === 'function' ? BC_movPagarDe(r.id, wk) : null; return !!(b && !b.estornada && b.contaId === contaId); })();
         // paga em PARTE só entra sem baixa no banco (com baixa, o débito acumulado já está na conta — ligar pedaço a pedaço não fecha)
         if (!pagoTotal && (comBaixa || !((Number(r.valorPago) || 0) > 0.005))) return;
         const pago = typeof BC_debitoLancamento === 'function' ? BC_debitoLancamento(r) : (Number(r.valorPago) || 0);
-        const resta = Math.round((pago - CX_valorLigado('pagar', r.id, pago)) * 100) / 100; if (!(resta > 0.005)) return;
+        const resta = Math.round((pago - CX_valorLigado('pagar', r.id, pago, wk)) * 100) / 100; if (!(resta > 0.005)) return;
         out.push({ tipo: 'pagar', id: r.id, mes: mNS, nome: r.nome || 'conta', valor: resta, data: r.dataPagamento || '', conta: r.contaBancariaId || null, pago: true, parcial: !pagoTotal || resta < pago - 0.005, comBaixa: pagoTotal && comBaixa && resta >= pago - 0.005 });
       });
     });

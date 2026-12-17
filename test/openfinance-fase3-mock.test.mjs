@@ -24,12 +24,12 @@ const r = await page.evaluate(async () => {
   const out = { s0: S(), sb0: SB() };
   const cix = () => BC_concilIndice();
   const mv = id => BC_MOVS.find(m => m.id === id);
-  out.estLuz = OF_estado(mv('mov_pagar_pLuz'), cix()); out.passagem = [OF_mpDoMov(mv('mov_ofx_cA_f4')), OF_mpDoMov(mv('mov_ofx_cA_f5'))];
+  out.estLuz = OF_estado(mv(BC_chaveMovPagar('pLuz', MES)), cix()); out.passagem = [OF_mpDoMov(mv('mov_ofx_cA_f4')), OF_mpDoMov(mv('mov_ofx_cA_f5'))];
   const rs = OF_resumoMes(BC_movsDaConta('cA'), H.slice(0, 7)); out.studioSai = rs.sai; out.foraEnt = rs.foraEnt;
   out.sug = OF_paresSugeridos('cA', BC_MOVS, cix()).map(p => p.e.id);
-  await OF_ligarSugeridos('cA'); out.s1 = S(); out.estLuz2 = OF_estado(mv('mov_pagar_pLuz'), cix());
-  await OF_ligarMov('mov_pagar_pNet', 'mov_ofx_cA_f2'); out.s2 = S();
-  await OF_moverELigar('mov_pagar_pEsc', 'mov_ofx_cA_f3'); out.s3 = S(); out.sb3 = SB(); out.escConta = P_meses[MES].find(c => c.id === 'pEsc').contaBancariaId;
+  await OF_ligarSugeridos('cA'); out.s1 = S(); out.estLuz2 = OF_estado(mv(BC_chaveMovPagar('pLuz', MES)), cix());
+  await OF_ligarMov(BC_chaveMovPagar('pNet', MES), 'mov_ofx_cA_f2'); out.s2 = S();
+  await OF_moverELigar(BC_chaveMovPagar('pEsc', MES), 'mov_ofx_cA_f3'); out.s3 = S(); out.sb3 = SB(); out.escConta = P_meses[MES].find(c => c.id === 'pEsc').contaBancariaId;
   const chNet = Object.keys(CONC_LINKS).find(k => CONC_LINKS[k].ligadoExtrato && CONC_LINKS[k].id === 'pNet');
   await OF_desligar(chNet); out.s4 = S();
   // banco ao vivo: saldo diferente do sistema + ajuste antigo → refazer
