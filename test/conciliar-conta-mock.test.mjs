@@ -44,8 +44,35 @@ const r = await page.evaluate(async () => {
   const antesMais = JSON.stringify(rMais);
   PB_abrir('receber', 'rMais', ''); await PB_escolher('mov_ofx_cA_f4'); PB_fechar();
   out.rMaisIntacto = JSON.stringify(rMais) === antesMais;
+  // 3b) Receber em 2 pagamentos (INSTITUTO ALICERCE): 850 concilia parcial, o 2º pagamento concilia o resto
+  R_todosOsDados.push({ id: 'rPar', cliente: 'INSTITUTO ALICERCE', valor: 1700, valorReserva: 0, saldo: 1700, mes: MES, data: H.split('-').reverse().join('/') });
+  const rPar = R_todosOsDados.find(x => x.id === 'rPar');
+  ext('pa1', 'cA', 850, 'PIX RECEBIDO ALICERCE'); ext('pa2', 'cA', 850, 'PIX RECEBIDO ALICERCE 2');
+  PB_abrir('receber', 'rPar', ''); await PB_escolher('mov_ofx_cA_pa1');
+  out.par1 = { saldo: rPar.saldo, reserva: rPar.valorReserva };
+  out.parSeloResto = PB_seloResto('receber', rPar, rPar.mes);
+  out.parClicavel = PB_clicavel('receber', { r: rPar, mes: rPar.mes });
+  PB_abrir('receber', 'rPar', ''); out.parJanela = document.getElementById('pbModalBg').innerText; await PB_escolher('mov_ofx_cA_pa2');
+  out.par2 = { saldo: rPar.saldo, reserva: rPar.valorReserva, conc: rPar.conciliadoMov };
+  out.parSeloResto2 = PB_seloResto('receber', rPar, rPar.mes);
+  // pagar em 2: 400 de 1000 já conciliado, o 2º pagamento (600) concilia o resto
+  P_meses[MES].push({ id: 'pPar', nome: 'FORNECEDOR PARCELADO', valor: 1000, valorPago: 0, status: 'PENDENTE', dia: Number(H.slice(8, 10)) });
+  const pPar = P_meses[MES].find(x => x.id === 'pPar');
+  ext('pp1', 'cA', -400, 'PIX FORNECEDOR'); ext('pp2', 'cA', -600, 'PIX FORNECEDOR 2');
+  await CONC_conciliar('mov_ofx_cA_pp1', 'pagar|pPar|' + MES, 400);
+  out.pp1 = { pago: pPar.valorPago, status: pPar.status, clic: PB_clicavel('pagar', { r: pPar, mes: MES }) };
+  PB_abrir('pagar', 'pPar', MES); await PB_escolher('mov_ofx_cA_pp2');
+  out.pp2 = { pago: pPar.valorPago, status: pPar.status };
   // 4) já conciliada: selo volta a ser texto (sem botão)
   out.seloLuz3 = PB_selo('pagar', luz, MES);
+  // 4b) RETIRADA conciliada na importação (2 Pix marcados com conciliadoPagar, sem vínculo): selo "Conciliado" e aba Já conciliados
+  const ret = paga('pRet', 'RETIRADA (Pix avulsos na Caixa)', 6000, 'cA');
+  const p1 = ext('r1', 'cA', -4000, 'PIX ENVIADO'); const p2 = ext('r2', 'cA', -2000, 'PIX ENVIADO');
+  p1.conciliadoPagar = 'pRet'; p2.conciliadoPagar = 'pRet';
+  out.seloRet = PB_selo('pagar', ret, MES);
+  PB_abrir('pagar', 'pRet', MES); out.janRet = document.getElementById('pbModalBg').innerText;
+  PB_setAba('abertos'); out.janRetAbertos = document.getElementById('pbModalBg').innerText; PB_fechar();
+  PB_abrir('pagar', 'pLuz', MES); PB_setAba('conciliados'); out.janLuzConc = document.getElementById('pbModalBg').innerText; PB_fechar();
   // 5) revisão simples do "Trazer do banco"
   await CX_abrir(); document.getElementById('cxConta').value = 'cA';
   CX_montarDoBanco([{ fitid: 'n1', data: H, valor: -42.5, descricao: 'PADARIA DO BAIRRO' }, { fitid: 'n2', data: H, valor: -18, descricao: 'ESTACIONAMENTO' }], null);
@@ -66,8 +93,20 @@ assert.deepEqual(r.esc, { valor: 905, pago: 905, conta: 'cA', data: r.esc.data, 
 assert.deepEqual(r.saldos, { dA: 0, dB: 900 }, 'Caixa: a linha do extrato vira a baixa (sem duplicar); Inter: o débito errado sai');
 assert.match(r.seloR, /PB_abrir/);
 assert.deepEqual(r.rCli, { saldo: 0, conc: 'mov_ofx_cA_f3' }, 'receber: concilia pelo CONC_conciliar');
+assert.deepEqual(r.par1, { saldo: 850, reserva: 850 }, 'receber parcial: 1º pagamento');
+assert.match(r.parSeloResto, /conciliar o resto/, 'parcial conciliado mostra o botão do resto');
+assert.equal(r.parClicavel, true);
+assert.match(r.parJanela, /Para conciliar/); assert.match(r.parJanela, /ALICERCE 2/);
+assert.deepEqual(r.par2, { saldo: 0, reserva: 1700, conc: 'mov_ofx_cA_pa2' }, 'receber: 2º pagamento concilia o resto');
+assert.equal(r.parSeloResto2, '', 'quitado: some o botão do resto');
+assert.deepEqual(r.pp1, { pago: 400, status: 'PENDENTE', clic: true }, 'pagar parcial continua clicável');
+assert.deepEqual(r.pp2, { pago: 1000, status: 'PAGO' }, 'pagar: 2º pagamento quita');
 assert.equal(r.rMaisIntacto, true, 'receber: banco maior que o saldo → não liga e não mexe');
 assert.doesNotMatch(r.seloLuz3, /PB_abrir/, 'conciliada: sem botão');
+assert.match(r.seloRet, /🔗 Conciliado/, 'conciliada na importação: selo azul, não "Não conciliado"');
+assert.match(r.janRet, /Já conciliados \(2\)/); assert.match(r.janRet, /4\.000,00/); assert.match(r.janRet, /2\.000,00/); assert.match(r.janRet, /esta conta/);
+assert.doesNotMatch(r.janRetAbertos, /esta conta/, 'aba Para conciliar não mistura os já conciliados');
+assert.match(r.janLuzConc, /ENEL DISTRIBUICAO LUZ/, 'a Luz conciliada aparece em Já conciliados');
 assert.equal(r.titulo, '🏦 Lançar do banco'); assert.match(r.simples, /PADARIA DO BAIRRO/); assert.match(r.simples, /Lançar 2/); assert.doesNotMatch(r.simples, /Revisar movimentações/);
 assert.match(r.completa, /Revisar movimentações/); assert.equal(r.titulo2, '📥 Trazer extrato bancário');
 assert.equal(r.titulo3, '📥 Trazer extrato bancário', 'abrir de novo volta à janela normal');
