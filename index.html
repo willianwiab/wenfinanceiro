@@ -19,7 +19,7 @@
 <script>
 /* Auto-atualizador: a cada carga confere a versão no GitHub e, se houver uma nova,
    recarrega sozinho a versão fresca — sem precisar de hard refresh. Trava anti-loop. */
-window.APP_VERSION='20261217-7d7bba39';
+window.APP_VERSION='20261218-61660e79';
 (function(){try{
   fetch('version.json?t='+Date.now(),{cache:'no-store'})
    .then(function(r){return r.ok?r.json():null;})
@@ -4459,7 +4459,7 @@ function renderTabelaR(){
       <td class="center">${r.data||'-'}</td><td class="center" style="color:${R_getVencEfetivo(r)!==r.data&&R_getVencEfetivo(r)!=='-'?'#f97316':'inherit'}">${R_getVencEfetivo(r)}</td><td class="center">${r.horas}h</td>
       <td class="right">${fmt(r.valorTotal)}</td><td class="right" style="color:#22c55e">${fmt(r.valorReserva)}</td>
       <td class="right" style="color:${r.saldo>0?'#ef4444':'#16a34a'}">${fmt(r.saldo)}</td>
-      <td class="center"><span class="badge-r ${R_isPago(r)?'pago':'pendente'}">${R_isPago(r)?'✅ PAGO':'🔴 PENDENTE'}</span><div style="margin-top:3px">${CONC_seloConciliado('receber',r.id,r.mes)?'<span style="font-size:.66rem;font-weight:700;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Confirmado no extrato bancário">🔗 Conciliado</span>':'<span style="font-size:.66rem;font-weight:600;background:#f1f5f9;color:#94a3b8;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Ainda não apareceu no extrato bancário importado">Não conciliado</span>'}</div></td>
+      <td class="center"><span class="badge-r ${R_isPago(r)?'pago':'pendente'}">${R_isPago(r)?'✅ PAGO':'🔴 PENDENTE'}</span><div style="margin-top:3px">${CONC_seloConciliado('receber',r.id,r.mes)?'<span style="font-size:.66rem;font-weight:700;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Confirmado no extrato bancário">🔗 Conciliado</span>':(typeof PB_selo==='function'?PB_selo('receber',r,r.mes):'<span style="font-size:.66rem;font-weight:600;background:#f1f5f9;color:#94a3b8;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Ainda não apareceu no extrato bancário importado">Não conciliado</span>')}</div></td>
       <td class="center">
         <button class="btn-acao-r" data-action="editar">✏️</button>
         <button class="btn-acao-r del" data-action="excluir">🗑️</button>
@@ -8778,7 +8778,7 @@ function renderTabelaP(){
       <td class="center">${r.dia?'Dia '+r.dia:'—'}${diasAtrasoHtml?' '+diasAtrasoHtml:''}</td>
       <td class="right">${fmt(r.valor)}</td>
       <td class="right" style="color:${saldo>0?'#b91c1c':'#15803d'}">${fmt(saldo)}</td>
-      <td class="center"><span class="badge-p ${st.cls}">${st.label}</span><div style="margin-top:3px">${CONC_seloConciliado('pagar',r.id,mesR)?'<span style="font-size:.66rem;font-weight:700;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Confirmado no extrato bancário">🔗 Conciliado</span>':'<span style="font-size:.66rem;font-weight:600;background:#f1f5f9;color:#94a3b8;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Ainda não apareceu no extrato bancário importado">Não conciliado</span>'}</div></td>
+      <td class="center"><span class="badge-p ${st.cls}">${st.label}</span><div style="margin-top:3px">${CONC_seloConciliado('pagar',r.id,mesR)?'<span style="font-size:.66rem;font-weight:700;background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Confirmado no extrato bancário">🔗 Conciliado</span>':(typeof PB_selo==='function'?PB_selo('pagar',r,mesR):'<span style="font-size:.66rem;font-weight:600;background:#f1f5f9;color:#94a3b8;padding:2px 8px;border-radius:20px;white-space:nowrap" title="Ainda não apareceu no extrato bancário importado">Não conciliado</span>')}</div></td>
       <td class="center">${!isPago?`<button class="btn-parcial-p" onclick="P_abrirBaixaCtx('${r.id}','${mesR}')">💰 Baixar</button>`:`<span class="btn-pagar-p pago">✅</span>`}</td>
       <td class="center"><button class="toggle-btn-p" onclick="P_editarContaCtx('${r.id}','${mesR}')">✏️</button><button class="toggle-btn-p" title="Mover para outro mês" onclick="P_moverMesCtx('${r.id}','${mesR}')">📆</button><button class="toggle-btn-p" onclick="P_excluirContaCtx('${r.id}','${mesR}')">🗑️</button></td>
     </tr>`;
@@ -10025,7 +10025,7 @@ async function CONC_desfazer(chave){
 AUTH_bootstrap();
 </script>
 <!-- ═══ Conciliação "Trazer extrato" portada do Nossa Semente (lado a lado, rateio, mês, filtros, aprende) ═══ -->
-<script src="js/concil.js?v=5b6fbbfa"></script>
+<script src="js/concil.js?v=1ac6806c"></script>
 <script src="js/evolucao.js?v=81abf0ce"></script>
 <!-- ═══ Simulação de caixa (SIM_) — projeção 60/90/180 dias sobre R_todosOsDados + P_meses ═══ -->
 <script src="js/clientes-fiscais.js?v=0e930ae0"></script>
@@ -10036,6 +10036,7 @@ AUTH_bootstrap();
 <script src="js/openfinance.js?v=a123f60e"></script>
 <!-- ═══ 🧩 Conciliar (aba Extrato bancário em Contas) — porte do XB_cn do Nossa Semente ═══ -->
 <script src="js/conciliar.js?v=09f63f46"></script>
+<script src="js/conciliar-conta.js?v=713c1373"></script>
 <style>
   #cxModalBg .cx-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:16px;margin-top:14px}
   #cxModalBg .cx-resumo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}

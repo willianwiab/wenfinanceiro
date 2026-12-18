@@ -36,7 +36,7 @@ const r = await page.evaluate(async () => {
     { fitid: 'FIT4', data: H, valor: -8, descricao: 'CAFE DA ESQUINA' },
     { fitid: 'FIT3', data: H, valor: -8, descricao: 'CAFE DA ESQUINA' },
     { fitid: 'FIT5', data: H, valor: -10, descricao: 'TARIFA PACOTE' }
-  ], null);
+  ], null); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   CX_setFiltro('duplicidades'); out.dups = lista();
   CX_setFiltro('todos'); out.todos = lista(); out.botao = confirmarTxt();
   await CX_confirmar(); await new Promise(ok => setTimeout(ok, 400));
@@ -47,7 +47,7 @@ const r = await page.evaluate(async () => {
   window.CX_montarDoBanco([
     { fitid: 'ia_pdf_0_' + H + '_-3000', data: H, valor: -30, descricao: 'POSTO SHELL' },
     { fitid: 'ia_pdf_1_' + H + '_-3000', data: H, valor: -30, descricao: 'POSTO SHELL' }
-  ], null);
+  ], null); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   CX_setFiltro('duplicidades'); out.dupsIA = lista();
   return out;
 });

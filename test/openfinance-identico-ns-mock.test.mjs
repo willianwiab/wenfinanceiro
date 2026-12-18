@@ -22,7 +22,7 @@ const r = await page.evaluate(async () => {
   OF_cfgCarregado = true; OF_cfg = { cartoes: {}, pessoais: {}, contas: { cS: 'acc' }, passagem: [], regrasCat: {} };
   OF_chamar = async () => ({ ok: true, conta: {}, pendentes: [], transacoes: [{ fitid: 'e1', data: H, valor: -77.7, descricao: 'ALGO SEM PAR' }, { fitid: 'e2', data: H, valor: 12.3, descricao: 'ENTRADA SEM PAR' }] });
   document.getElementById('cxDe').value = H; document.getElementById('cxAte').value = H;
-  await OF_trazerExtrato();
+  await OF_trazerExtrato(); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   const txt = () => (document.getElementById('cxResultado') || {}).innerText || '';
   const colD = () => { const g = document.querySelector('#cxResultado .cx-grid'); return g && g.children[1] ? g.children[1].innerText : ''; };   // só a coluna "Contas do mês" (o rodapé de pendentes também lista nomes)
   out.semSel = ['ZZ LUZ ABERTA', 'ZZ CONTADOR PAGO', 'ZZ CLIENTE RECEBIDO', 'ZZ CLIENTE ABERTO'].map(n => colD().includes(n));

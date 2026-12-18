@@ -36,7 +36,7 @@ const r = await page.evaluate(async () => {
   OF_chamar = async c => c.acao === 'transacoes' ? { ok: true, conta: { saldo: null }, pendentes: [], transacoes: [
     { fitid: 'x1', data: H, valor: -250, descricao: 'PIX CONTADOR' }, { fitid: 'x2', data: H, valor: -300, descricao: 'ALUGUEL' }, { fitid: 'x3', data: H, valor: 1234.56, descricao: 'PIX RECEBIDO XPTO' } ] } : { ok: true };
   document.getElementById('cxDe').value = H; document.getElementById('cxAte').value = H;
-  await OF_trazerExtrato();
+  await OF_trazerExtrato(); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   out.badges = ((document.getElementById('cxResultado') || {}).innerText.match(/já está no sistema/g) || []).length;
   await CX_confirmar(); await new Promise(ok => setTimeout(ok, 300));
   out.s1 = S();

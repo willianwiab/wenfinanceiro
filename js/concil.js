@@ -531,8 +531,40 @@ if (typeof document !== 'undefined') (function () {
   function fixasDoMes(contaId, mesNS) { return CX_fixasDoMes(contaId, mesNS); }
 
   // ── render principal ──
+  // Revisão SIMPLES (18/12/2026, porte do NS EX_renderRevisaoSimples): vindo do 🏦 Trazer do banco, a janela
+  // mostra só os itens novos — descrição, categoria, valor, "não lançar" — e o Lançar N. A completa segue a 1 toque.
+  function modoBanco(on) {
+    const bg = el('cxModalBg'), card = bg && bg.firstElementChild; if (!card) return;
+    const filhos = [...card.children];
+    filhos.slice(1, 4).forEach(f => { if (f.id !== 'cxResultado') f.style.display = on ? 'none' : ''; });
+    const h = card.querySelector('h2'); if (h) { if (!h.dataset.orig) h.dataset.orig = h.textContent; h.textContent = on ? '🏦 Lançar do banco' : h.dataset.orig; }
+  }
+  function renderSimples(imp) {
+    const cont = el('cxResultado'); if (!cont) return;
+    const lista = imp.itens.map((it, i) => ({ it, i })).filter(({ it }) => !it.dup && !it.ignorado);
+    const incl = imp.itens.filter(i => i.incluir && !i.ignorado), nDup = imp.itens.filter(i => i.dup).length;
+    const linha = ({ it, i }) => {
+      const ent = it.valor >= 0;
+      const meio = (it.pares && it.pares.length) ? `<span style="font-size:.78rem;color:#15803d">🔗 ${esc(it.pares.map(p => p.nome).join(' + '))}</span>`
+        : it.jaNoApp ? `<span style="font-size:.78rem;color:#15803d">✓ já no sistema: ${esc(it.jaNoApp.nome)}</span>`
+        : `<select class="cx-sel" style="max-width:190px" ${it.incluir ? '' : 'disabled'} onchange="CX_setCat(${i},this.value)">${optsCatCtx(it)}</select>`;
+      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9;${it.incluir ? '' : 'opacity:.45'}">
+        <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:.88rem">${esc(it.descricao || '')}</div><div style="font-size:.74rem;color:#94a3b8">${dataBR(it.data)}</div></div>
+        ${meio}<b style="min-width:95px;text-align:right;color:${ent ? '#16a34a' : '#dc2626'}">${ent ? '+' : '−'}${money(Math.abs(it.valor))}</b>
+        <a style="font-size:.76rem;color:#64748b;cursor:pointer;text-decoration:underline" onclick="CX_toggleIncluir(${i})">${it.incluir ? 'não lançar' : 'lançar'}</a></div>`;
+    };
+    cont.innerHTML = `<div class="cx-card">
+      <p style="margin:0 0 8px;font-size:.84rem;color:#64748b">Confira a categoria e confirme.${nDup ? ` ${nDup} já estão no sistema e ficam de fora.` : ''}</p>
+      ${lista.map(linha).join('') || '<p style="color:#94a3b8">Nada novo para lançar.</p>'}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <a style="font-size:.8rem;color:#64748b;cursor:pointer;text-decoration:underline" onclick="CX_revCompleta()">ver revisão completa</a>
+        <span style="display:flex;gap:8px"><button class="cx-btn" onclick="CX_cancelar()">Cancelar</button><button class="cx-btn prim" id="cxBtnConfirmar" ${incl.length ? '' : 'disabled'} onclick="CX_confirmar()">Lançar ${incl.length}</button></span>
+      </div></div>`;
+  }
+  window.CX_revCompleta = () => { if (!IMP) return; IMP.completa = !IMP.completa; modoBanco(!IMP.completa); renderRevisao(); };
   function renderRevisao() {
     const imp = IMP; if (!imp) return; const cont = el('cxResultado'); if (!cont) return;
+    if (imp.simples && !imp.completa) return renderSimples(imp);
     const info = contaInfo(imp.contaId);
     const incl = imp.itens.filter(i => i.incluir);
     const totEnt = incl.filter(i => i.valor >= 0).reduce((s, i) => s + i.valor, 0);
@@ -958,7 +990,7 @@ if (typeof document !== 'undefined') (function () {
     const sel = el('cxConta'); if (sel) sel.innerHTML = ativas.map(id => `<option value="${id}">${esc(contaInfo(id).inst + ' · ' + contaInfo(id).nome)}</option>`).join('');
     ['cxResultado'].forEach(id => { const e = el(id); if (e) e.innerHTML = ''; });
     const de = el('cxDe'), ate = el('cxAte'); if (de) de.value = ''; if (ate) ate.value = '';
-    IMP = null; window.CX_mudarConta();
+    IMP = null; modoBanco(false); window.CX_mudarConta();
     const m = el('cxModalBg'); if (m) m.style.display = 'flex';
   }
   window.CX_abrir = abrir;
@@ -991,6 +1023,7 @@ if (typeof document !== 'undefined') (function () {
     if (!IMP) return 0;
     let n = 0;
     IMP.itens.forEach(it => { if (it.valor > 0 && it.pares && it.pares.length) { it.pares = []; it.conciliar = false; n++; try { sync(it); } catch (e) {} } });
+    IMP.simples = true; IMP.completa = false; modoBanco(true);
     renderRevisao();
     return IMP.itens.length;
   };

@@ -13,7 +13,7 @@ const r = await page.evaluate(async () => {
   OF_cfgCarregado = true; OF_cfg = { cartoes: {}, pessoais: {}, contas: { cS: 'acc' }, passagem: [] };
   OF_chamar = async () => ({ ok: true, conta: {}, pendentes: [], transacoes: [{ fitid: 'p1', data: '2026-10-22', valor: 1200, descricao: 'PIX IRMAOS DIAS' }] });
   document.getElementById('cxDe').value = '2026-10-22'; document.getElementById('cxAte').value = '2026-10-22';
-  await OF_trazerExtrato();
+  await OF_trazerExtrato(); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   const txt = () => (document.getElementById('cxResultado') || {}).innerText || '';
   const conta = () => (txt().match(/IRMÃOS DIAS/g) || []).length;
   const out = { semBusca: /‹/.test(txt()) && /›/.test(txt()) };

@@ -17,7 +17,7 @@ const r = await page.evaluate(async () => {
   OF_cfgCarregado = true; OF_cfg = { cartoes: {}, pessoais: {}, contas: { cS: 'acc' }, passagem: [], regrasCat: {} };
   OF_chamar = async () => ({ ok: true, conta: {}, pendentes: [], transacoes: [{ fitid: 'pix1', data: H, valor: 1000, descricao: 'PIX RECEBIDO ORLANDO' }] });
   document.getElementById('cxDe').value = H; document.getElementById('cxAte').value = H;
-  await OF_trazerExtrato();
+  await OF_trazerExtrato(); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   const colD = () => { const g = document.querySelector('#cxResultado .cx-grid'); return g && g.children[1] ? g.children[1].innerText : ''; };
   const out = {};
   CX_setFiltroConcil('aconciliar'); out.antes = colD();
@@ -26,7 +26,7 @@ const r = await page.evaluate(async () => {
   // reabre a revisão para ver o estado depois de confirmar
   OF_chamar = async () => ({ ok: true, conta: {}, pendentes: [], transacoes: [{ fitid: 'pix2', data: H, valor: 500, descricao: 'PIX ORLANDO 2' }] });
   await CX_abrir(); document.getElementById('cxConta').value = 'cS'; document.getElementById('cxDe').value = H; document.getElementById('cxAte').value = H;
-  await OF_trazerExtrato();
+  await OF_trazerExtrato(); CX_revCompleta();   // 18/12: vindo do banco abre a revisão simples; este teste confere a completa
   CX_setFiltroConcil('aconciliar'); out.depoisAConciliar = colD();
   CX_setFiltroConcil('conciliada'); out.depoisConciliadas = colD();
   out.recIntacto = JSON.stringify(R_todosOsDados.find(x => x.id === 'rOrl')) === recAntes;
